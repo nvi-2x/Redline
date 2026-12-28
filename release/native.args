@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: MPL-2.0
+# The native form's lines, read after package.args (`make package FORM=native`):
+# an ordinary program built with the NBT toolchain, started by NBT Manager
+# itself, without its runner.
+# `tap` (bridge 1.21): copies of what iDrive tells the instrument cluster, for
+# the turns of a route in its own maps (src/guidance.cpp). The car asks for
+# "MOST bus". A module cannot have it.
+--bridge
+1.21
+--bridge-uses
+show,controller
+--bridge-optional
+status,live-settings,car-data,gamepad,diag,touch,tap
+--bridge-tap
+tcp:30502@vlan73

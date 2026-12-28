@@ -1,0 +1,98 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+# Where the zones and limits come from
+
+None of these is a Toyota limit for the car's engine, and the car's own
+warnings come first. "Our choice" means that no source was found.
+
+| What | Values | Source |
+| --- | --- | --- |
+| Coolant, red | from 117 °C (243 °F) | BMW, Cooling Systems training manual, "System Protection": engine power reduction starts at 117, emergency from 125 (N54 engine; no such table found for the Supra's B58) [1] |
+| Coolant, ideal | 80-110 °C (176-230 °F) | The same manual: BMW steers its engines to 90, 95, 104 or 108 °C. The margins are our choice |
+| Oil, red | from 148 °C (298 °F) | The same manual: power reduction starts at 148, emergency from 158 (N54) [1] |
+| Oil, ideal | 80-130 °C (176-266 °F) | Our choice, below that limit |
+| Gearbox oil | ideal 70-100, red from 110 °C (158-212, 230 °F) | Weak: owners' forums and another app's default. ZF publishes only a filling temperature |
+| Intake air | yellow above 50, red from 65 °C (122, 149 °F) | NBTFoundry/nf-gauges |
+| Charge air (behind the intercooler) | yellow above 60, red from 75 °C (140, 167 °F) | NBTFoundry/nf-gauges; no figure found for the B58 |
+| Tyre target | 38 psi (2.6 bar) cold, all four | Toyota, Supra owner's manual (from Jul. '21 production), 3.0 models, 255/35 and 275/35 ZR 19 [2]. The door label counts |
+| Tyre, red | 25% below the target | FMVSS 138: when a car's own warning must come on [3] |
+| Tyre, yellow | 10% below, or 25% above | Our choice; warm tyres read higher than cold |
+| Tyre temperature | no zones | No figure found for the air inside a tyre |
+| Shift light | 6500 rpm | The end of the engine's peak power, 5800-6500 rpm, Toyota [4]. A setting |
+| Redline | 7000 rpm | A press drive of the 2021 car [5]. A setting |
+| Boost, gauge range | 20, 25, 30 or 40 psi by the tune setting | A range, not a limit. A JB4 guide: about 10-16 psi on a stock 2021+ Supra [6]; tuner pages: about 20 (stage 1) and 22-24 (stage 2) |
+| Boost alert | off, or the driver's own | A setting: only the tuner knows the target |
+| Torque and power, graph range | 500, 600, 600 or 1000; it grows by itself | Stock 382 hp, 368 lb-ft (Toyota). Stage 1 about 480 lb-ft, 478 bhp; stage 2 about 497 lb-ft, 500 bhp (one tuner's claims [7, 8]) |
+| Slip | yellow 4%, red 10% | NBTFoundry/nf-gauges |
+| Fuel | yellow 8 l, red 4 l | Our choice; the tank (52 l) from [2] |
+
+**Other cars** (`src/car.cpp`). These figures have a source:
+
+| Car | Values | Source |
+| --- | --- | --- |
+| M3, M4 (F80, F82) | shift 7300 (end of peak power), redline 7600, 425 hp, 406 lb-ft | BMW [9] |
+| M4 (F82) | wheelbase 2812 mm | [10] |
+| M5 (F90) | wheelbase 117.4 in, tank 20.1 gal, steering 14.3:1, shift 6600 (end of peak power), 600 hp, 553 lb-ft | BMW [11]. Redline 7000: our choice, not found |
+| M2 (F87) | redline 7000, wheelbase 2693 mm, tank 13.7 gal, 365 hp, 343 lb-ft | BMW [12] |
+| X1 (F48) | wheelbase 105.1 in, tank 16.1 gal, steering 15.7:1, 258 lb-ft | BMW [13] |
+| X5 (F15) | wheelbase 2933 mm, tank 85 l | [14] |
+| 5 Series (G30) | wheelbase 2975 mm, tank 68 l | [15] |
+| 7 Series (G11) | wheelbase 3070 mm | BMW [16]; tank 78 l [17] |
+| X3 (G01) | wheelbase 2864 mm | [18]; tank: sources differ, 60-68 l, we use 65 |
+| MINI (F56) | wheelbase 2495 mm, tank 40 l (Cooper) | [19] |
+
+Everything else about them is rounded from general knowledge: the other
+models, shift points and redlines not named above, a diesel's 4700 and 5300
+rpm, steering 15:1 or 16:1, and the 35 psi tire target, one for all four
+wheels although many BMWs want more at the back. Drivers should set their own;
+the tire pressure is on the door label.
+
+The temperature zones above are the same for every car. They fit a BMW petrol
+engine with the 8-speed automatic best; diesels, M dual-clutch gearboxes and
+the gearboxes of front-driven cars have limits of their own.
+
+The boost and graph ranges and the simulated values grow or shrink with the
+engine (`engine_of()`): its own for M models, else the usual engine with that
+many cylinders. The boost gauge starts at 20 psi, at 25 for the M3, M4, X3 M
+and X4 M, at 30 for the M5, X5 M, X6 M and diesels: our choice, a size only.
+
+Torque is the engine computer's own calculation, power is worked out from it
+and the rpm: no dyno's figure. A tune can make the calculation wrong.
+
+Slip angle: the car measures none. The track screen's value is the front
+tyres' less the rear tyres', worked out from steering ratio and wheelbase
+(the Supra's: 15.1:1, 2470 mm), sideways acceleration and speed; it is marked EST.
+
+The tires in the car picture on the track screen flash red (steady when the
+shift light is set to steady) from 2 degrees of that estimate, our choice: the
+front pair when the car runs wide, the rear pair when its tail comes round. It
+cannot tell one tire of a pair from the other.
+
+xDrive split: the transfer case's own front axle torque (`22 4003`, seen on an
+F36 [20]) against the engine's torque times rpm over wheel speed, for a tire of
+0.33 m radius; marked EST. In that owner's log it gives about 41% in steady
+driving; taken as torque before the final drive it would give an impossible
+116%. No share is shown below 30 Nm of engine torque, below 10 km/h or when
+the clutch could carry more than the engine makes. Unproven on other models,
+the engine-across ones among them. `22 DBE1` of the stability control tells
+whether xDrive is switched off. The app only reads it.
+
+1. https://archive.org/download/BMWTechnicalTrainingDocuments/ST055%20Engine%20Electronics/09_Cooling%20Systems.pdf (pages 39, 42, 43)
+2. https://assets.sia.toyota.com/publications/en/om-s/OM99Z58U/pdf/OM99Z58U.pdf (pages 267, 268, 331)
+3. https://www.ecfr.gov/current/title-49/subtitle-B/chapter-V/part-571/subpart-B/section-571.138
+4. https://pressroom.toyota.com/2021-toyota-gr-supra-hits-the-streets-with-more-power-a91-edition-and-first-ever-four-cylinder-turbo-model/
+5. https://news.yahoo.com/first-drive-2021-toyota-gr-120000316.html
+6. https://www.supramkv.com/threads/supra-ultimate-b58-jb4-guide-and-log-review-v1.20544/
+7. https://www.garagewhifbitz.co.uk/supraa90-tuning-stage-1
+8. https://www.garagewhifbitz.co.uk/?p=9874
+9. https://newsroom.bmwgroup.com/americas/the-all-new-bmw-m3-sedan-and-bmw-m4-coupe
+10. https://topgear.com/car-reviews/bmw/m4-2dr/spec
+11. https://newsroom.bmwgroup.com/americas/the-all-new-2018-bmw-m5-the-quintessential-high-performance-sedan
+12. https://press.bmwgroup.com/usa/article/attachment/T0238507EN_US/391960
+13. https://newsroom.bmwgroup.com/americas/the-all-new-bmw-x1
+14. https://paultan.org/research/bmw/x5/f15/xdrive35i-ckd-2014/
+15. https://en.avtotachki.com/bmw-5-series-sedan-g30-540i/
+16. https://www.press.bmwgroup.com/slovak/article/attachment/T0221574SK/314433
+17. https://en.avtotachki.com/bmw-7-series-g11-740i/
+18. https://www.ultimatespecs.com/de/car-specs/BMW/110771/BMW-G01-X3-M40i.html
+19. https://paultan.org/research/mini/hatch/f56/cooper-2018/
+20. https://github.com/NBTFoundry/nf-gauges/issues/4

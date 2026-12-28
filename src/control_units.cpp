@@ -1,0 +1,336 @@
+// SPDX-License-Identifier: MPL-2.0
+#include "control_units.hpp"
+
+#include <string.h>
+#include <time.h>
+
+#include "nbt/app/clock.hpp"
+#include "nbt/app/log.hpp"
+
+namespace supra {
+
+namespace {
+
+/* Engine 0x12, gearbox 0x18, stability control 0x29. The OBD numbers are SAE
+ * J1979's. 4205 and 4201 are how BoostDeck and other iDrive 6 apps read boost;
+ * an owner reports BoostDeck working on a 2023 Supra, whose gearbox refused
+ * DA12. 6000 is said to be the later gearbox's (Custom-ID6-Apps), not proven.
+ * The others were read on other cars of BMW's, never yet on a Supra:
+ * the wheels and the gearbox as NBTFoundry/nf-gauges has them (an F36, a
+ * G31), the tyres as seblj06/idrive-circuit found them (an F87). */
+struct Ask {
+  const char* name;
+  uint8_t ecu, service;
+  uint16_t id;
+  unsigned every_ms, keep_ms;
+};
+const Ask kAsks[kJobs] = {
+    {"boost (4205)", 0x12, 0x22, 0x4205, 100, 1000},
+    {"boost (87)", 0x12, 0x01, 0x87, 100, 1000},
+    {"boost (70)", 0x12, 0x01, 0x70, 100, 1000},
+    {"boost (0B)", 0x12, 0x01, 0x0B, 100, 1000},
+    {"wheel speeds", 0x29, 0x22, 0xDBE4, 100, 1000},
+    {"air pressure (4201)", 0x12, 0x22, 0x4201, 30000, 0},
+    {"air pressure (33)", 0x12, 0x01, 0x33, 30000, 0},
+    {"intake air", 0x12, 0x01, 0x0F, 2000, 15000},
+    {"charge air", 0x12, 0x01, 0x77, 2000, 15000},
+    {"gearbox oil (6000)", 0x18, 0x22, 0x6000, 3000, 15000},
+    {"gearbox oil (DA12)", 0x18, 0x22, 0xDA12, 3000, 15000},
+    {"torque reference", 0x12, 0x01, 0x63, 60000, 0},
+    {"torque", 0x12, 0x01, 0x62, 100, 1000},
+    {"fuel type", 0x12, 0x01, 0x51, 5000, 0},
+    {"transfer case", 0x19, 0x22, 0xF150, 5000, 0},
+    {"front axle torque", 0x19, 0x22, 0x4003, 200, 1000},
+    {"xDrive state", 0x29, 0x22, 0xDBE1, 5000, 15000},
+    // A sensor speaks seldom, and sleeps when the car stands.
+    {"tyre FL", 0x29, 0x22, 0xDC98, 5000, 600000},
+    {"tyre FR", 0x29, 0x22, 0xDC99, 5000, 600000},
+    {"tyre RL", 0x29, 0x22, 0xDC9A, 5000, 600000},
+    {"tyre RR", 0x29, 0x22, 0xDC9B, 5000, 600000},
+};
+const int kTries = 3;  // of a question asked once
+const unsigned kTimeoutMs = 500, kRefusedMs = 60000, kSilentMs = 3000;
+
+unsigned big16(const uint8_t* d) { return static_cast<unsigned>(d[0]) << 8 | d[1]; }
+
+void sleep_ms(long ms) {
+  struct timespec ts = {0, ms * 1000000L};
+  nanosleep(&ts, NULL);
+}
+
+}  // namespace
+
+size_t job_request(int job, uint8_t* ecu, uint8_t uds[3]) {
+  const Ask& ask = kAsks[job];
+  *ecu = ask.ecu;
+  uds[0] = ask.service;
+  if (ask.service == 0x01) {
+    uds[1] = static_cast<uint8_t>(ask.id);
+    return 2;
+  }
+  uds[1] = static_cast<uint8_t>(ask.id >> 8);
+  uds[2] = static_cast<uint8_t>(ask.id & 0xFF);
+  return 3;
+}
+
+int job_decode(int job, const uint8_t* answer, size_t size, float out[4]) {
+  uint8_t ecu, uds[3];
+  const size_t head = job_request(job, &ecu, uds);
+  if (size <= head || answer[0] != (uds[0] | 0x40) || memcmp(answer + 1, uds + 1, head - 1) != 0) return 0;
+  const uint8_t* d = answer + head;
+  const size_t n = size - head;
+  switch (job) {
+    case kJobPressureBmw:  // 1/128 kPa
+      if (n != 2) return 0;
+      out[0] = static_cast<float>(big16(d)) / 128.0f;
+      return out[0] >= 10 && out[0] <= 450 ? 1 : 0;
+    case kJobOutsideAirBmw:  // 1/256 kPa
+      if (n != 2) return 0;
+      out[0] = static_cast<float>(big16(d)) / 256.0f;
+      return out[0] >= 50 && out[0] <= 115 ? 1 : 0;
+    case kJobPressure87:  // which sensors there are, then A's and B's in 1/32 kPa
+      if (n < 5 || !(d[0] & 0x01)) return 0;
+      out[0] = static_cast<float>(big16(d + 1)) / 32.0f;
+      return out[0] > 0 ? 1 : 0;
+    case kJobPressure70:  // the same, A's sensor after its target
+      if (n < 5 || !(d[0] & 0x02)) return 0;
+      out[0] = static_cast<float>(big16(d + 3)) / 32.0f;
+      return out[0] > 0 ? 1 : 0;
+    case kJobPressure0B:
+      // One byte: it ends at 255 kPa, so a full one may be more.
+      out[0] = d[0];
+      return d[0] > 0 && d[0] < 255 ? 1 : 0;
+    case kJobOutsideAir:
+      out[0] = d[0];
+      return d[0] >= 50 && d[0] <= 115 ? 1 : 0;
+    case kJobIntake:
+      out[0] = static_cast<float>(d[0]) - 40.0f;
+      return d[0] > 0 && d[0] < 255 ? 1 : 0;
+    case kJobCharge:  // which sensors there are (two on each bank), then a byte each
+      if (n < 5) return 0;
+      for (int i = 0; i < 4; ++i) {
+        if (!(d[0] & 1 << i) || d[1 + i] == 0 || d[1 + i] == 255) continue;
+        out[0] = static_cast<float>(d[1 + i]) - 40.0f;
+        return 1;
+      }
+      return 0;
+    case kJobGearbox:  // one byte; 0, 40 and 255 are an unused value's
+      if (n != 1 || d[0] == 0 || d[0] == 40 || d[0] == 255) return 0;
+      out[0] = static_cast<float>(d[0]) - 40.0f;
+      return 1;
+    case kJobTorqueReference:
+      if (n != 2) return 0;
+      out[0] = static_cast<float>(big16(d));
+      return out[0] >= 100 && out[0] <= 2000 ? 1 : 0;
+    case kJobTorque:
+      if (n != 1) return 0;
+      out[0] = static_cast<float>(d[0]) - 125.0f;
+      return 1;
+    case kJobFuelType:  // SAE J1979: 1 petrol, 4 diesel, ...
+      out[0] = d[0];
+      return d[0] > 0 && d[0] < 255 ? 1 : 0;
+    case kJobTransferCase:  // its diagnostic index: that it has one is enough
+      out[0] = 1;
+      return n >= 3 ? 1 : 0;
+    case kJobFrontTorque:  // Nm + 2500, then 2 for a valid signal
+      if (n != 3 || d[2] != 2) return 0;
+      out[0] = static_cast<float>(big16(d)) - 2500.0f;
+      return 1;
+    case kJobXdriveOn:
+      out[0] = d[0];
+      return n == 1 && d[0] <= 1 ? 1 : 0;
+    case kJobGearboxOld: {
+      if (n != 2) return 0;  // another gearbox's layout
+      const int raw = static_cast<int>(big16(d));
+      out[0] = static_cast<float>(raw) - 48.0f;
+      return raw > 0 && raw < 248 ? 1 : 0;
+    }
+    case kJobWheels:  // 1/100 km/h
+      if (n < 8) return 0;
+      for (int i = 0; i < 4; ++i) {
+        const unsigned raw = big16(d + 2 * i);
+        if (raw > 40000) return 0;
+        out[i] = static_cast<float>(raw) / 100.0f;
+      }
+      return 4;
+    default: {  // a tyre: at 5 its pressure in mbar, low byte first, at 7 its degrees
+      if (n < 16) return 0;
+      const unsigned mbar = static_cast<unsigned>(d[5]) | static_cast<unsigned>(d[6]) << 8;
+      if (mbar < 300 || mbar > 6000 || d[7] >= 127) return 0;  // 6300 and 127: asleep
+      out[0] = static_cast<float>(mbar) / 1000.0f;
+      out[1] = d[7];
+      return 2;
+    }
+  }
+}
+
+ControlUnits::ControlUnits()
+    : started_(false), stop_(false), wheels_(false), torque_(false), transfer_(false), diesel_(false), transfer_case_(false), outside_air_(0), torque_reference_(0), silent_(0) {
+  pthread_mutex_init(&mutex_, NULL);
+  memset(values_, 0, sizeof(values_));
+  memset(next_ms_, 0, sizeof(next_ms_));
+  memset(refused_, 0, sizeof(refused_));
+  memset(answered_, 0, sizeof(answered_));
+  memset(tries_, 0, sizeof(tries_));
+}
+
+ControlUnits::~ControlUnits() {
+  stop();
+  pthread_mutex_destroy(&mutex_);
+}
+
+bool ControlUnits::start() {
+  if (started_) return true;
+  if (!diag_.init()) return false;
+  if (pthread_create(&thread_, NULL, &ControlUnits::run_thread, this) != 0) return false;
+  started_ = true;
+  return true;
+}
+
+void ControlUnits::stop() {
+  if (!started_) return;
+  stop_ = true;
+  diag_.cancel();
+  pthread_join(thread_, NULL);
+  started_ = false;
+}
+
+void* ControlUnits::run_thread(void* self) {
+  static_cast<ControlUnits*>(self)->run();
+  return NULL;
+}
+
+void ControlUnits::run() {
+  while (!stop_) {
+    // The one that has waited longest past its time.
+    const uint64_t now = nbt::app::monotonic_ms();
+    int job = -1;
+    for (int i = 0; i < kJobs; ++i) {
+      if (next_ms_[i] > now || (i == kJobWheels && !wheels_)) continue;
+      if ((i == kJobTorque || i == kJobTorqueReference) && !torque_) continue;
+      if ((i == kJobFrontTorque || i == kJobXdriveOn) && !(wheels_ && transfer_case_)) continue;
+      if (i == kJobFuelType || i == kJobTransferCase) {
+        // Only while the computers answer, a few times, until one tells.
+        if (silent_ || !(answered_[kJobIntake] || answered_[kJobPressureBmw] || answered_[kJobTorque])) continue;
+        if (answered_[i] || tries_[i - kJobFuelType] >= kTries || (i == kJobTransferCase && !transfer_)) continue;
+      }
+      if (job < 0 || next_ms_[i] < next_ms_[job]) job = i;
+    }
+    if (job < 0) {
+      sleep_ms(10);
+      continue;
+    }
+    ask(job, now);
+    // Nothing answers (ignition off, no way to the computers): ask seldom.
+    for (unsigned waited = 0; silent_ >= 3 && waited < kSilentMs && !stop_; waited += 50) sleep_ms(50);
+  }
+}
+
+void ControlUnits::ask(int job, uint64_t now_ms) {
+  uint8_t ecu, uds[3], answer[64];
+  size_t size = 0;
+  const size_t length = job_request(job, &ecu, uds);
+  const nbt::app::Diag::Status status =
+      diag_.request(ecu, uds, length, answer, sizeof(answer), &size, kTimeoutMs);
+  next_ms_[job] = now_ms + kAsks[job].every_ms;
+  if (status == nbt::app::Diag::kCancelled) return;
+  const bool once = job == kJobFuelType || job == kJobTransferCase;
+  if (once) {
+    // Silence here means a car without that computer, not a car asleep.
+    if (++tries_[job - kJobFuelType] == kTries) nbt::app::log_info("car computers: %s asked", kAsks[job].name);
+    if (status != nbt::app::Diag::kOk) return;
+  }
+  if (status != nbt::app::Diag::kOk) {
+    if (++silent_ == 3)
+      nbt::app::log_info("car computers: no answer (status %d)", static_cast<int>(status));
+    return;
+  }
+  silent_ = 0;
+  float values[4];
+  const int count = job_decode(job, answer, size, values);
+  if (count > 0) {
+    refused_[job] = 0;
+    if (!answered_[job]) nbt::app::log_info("car computers: %s ok", kAsks[job].name);
+    answered_[job] = true;
+    store(job, values, count, now_ms);
+    return;
+  }
+  // Not known to this car's computer, or a tyre asleep: after three times, seldom.
+  if (++refused_[job] < 3) return;
+  if (refused_[job] == 3)
+    nbt::app::log_info("car computers: %s gives nothing (%02x, %u bytes)", kAsks[job].name,
+                       size ? answer[0] : 0, static_cast<unsigned>(size));
+  if (job < kJobTyre) next_ms_[job] = now_ms + kRefusedMs;
+}
+
+void ControlUnits::store(int job, const float* values, int count, uint64_t now_ms) {
+  if (job == kJobOutsideAir || job == kJobOutsideAirBmw) {
+    outside_air_ = values[0];
+    if (job == kJobOutsideAirBmw) next_ms_[kJobOutsideAir] = now_ms + kRefusedMs;
+    return;
+  }
+  if (job == kJobFuelType) {
+    diesel_ = values[0] > 3.5f && values[0] < 4.5f;
+    return;
+  }
+  if (job == kJobTransferCase) {
+    transfer_case_ = true;
+    return;
+  }
+  if (job == kJobTorqueReference) {
+    torque_reference_ = values[0];
+    return;
+  }
+  int first = job == kJobIntake                               ? kIntake
+              : job == kJobCharge                             ? kCharge
+              : job == kJobGearbox || job == kJobGearboxOld ? kGearbox
+              : job == kJobWheels                             ? kWheel
+              : job == kJobFrontTorque                        ? kFrontTorque
+              : job == kJobXdriveOn                           ? kXdriveOn
+                                                              : kBoost;
+  int step = 1;
+  float shown[4];
+  memcpy(shown, values, sizeof(float) * static_cast<size_t>(count));
+  if (job <= kJobPressure0B) {
+    // The best way that answers is enough.
+    for (int i = job + 1; i <= kJobPressure0B; ++i) next_ms_[i] = now_ms + kRefusedMs;
+    if (outside_air_ <= 0) return;  // boost is above the air's pressure: not known yet
+    shown[0] -= outside_air_;
+  } else if (job == kJobTorque) {
+    if (torque_reference_ <= 0) return;
+    first = kTorque;
+    shown[0] *= torque_reference_ / 100.0f;
+  } else if (job == kJobGearbox) {
+    next_ms_[kJobGearboxOld] = now_ms + kRefusedMs;
+  } else if (job >= kJobTyre) {
+    first = kTyre + job - kJobTyre;
+    step = kTyreTemp - kTyre;
+  }
+  pthread_mutex_lock(&mutex_);
+  for (int i = 0; i < count; ++i) {
+    const int channel = first + i * step;
+    if (!plausible(static_cast<Channel>(channel), static_cast<double>(shown[i]))) continue;
+    values_[channel].value = shown[i];
+    values_[channel].until_ms = now_ms + kAsks[job].keep_ms;
+  }
+  pthread_mutex_unlock(&mutex_);
+}
+
+int ControlUnits::read(uint64_t now_ms, Readings* out) {
+  int count = 0;
+  pthread_mutex_lock(&mutex_);
+  for (int i = kCarDataChannels; i < kChannels; ++i) {
+    out->at[i].ok = values_[i].until_ms > now_ms;
+    out->at[i].value = out->at[i].ok ? values_[i].value : 0;
+    if (out->at[i].ok) ++count;
+  }
+  if (!out->at[kTorque].ok && values_[kTorque].until_ms > now_ms) {
+    out->at[kTorque].ok = true;
+    out->at[kTorque].value = values_[kTorque].value;
+    ++count;
+  }
+  pthread_mutex_unlock(&mutex_);
+  return count;
+}
+
+}  // namespace supra

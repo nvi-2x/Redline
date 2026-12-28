@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: MPL-2.0
+# The package description for tools/package.py (NBTFoundry/manager): one argument
+# per line. `make package` and the release workflow both use it; they add the
+# version, sequence, key, output and executable. Bridge 1.26: a module for NBT
+# Manager's nbt-runner (runner), which from there on passes it the diagnostics
+# (diag). The native form's lines are in native.args.
+# Capabilities and limits: NBTFoundry/manager, docs/app-bridge.md.
+--app
+supra-dash
+--name
+Redline
+--icon
+release/icon.png
+--compat
+nbt_6.5_armv7
+--bridge
+1.26
+--bridge-uses
+show,controller,runner
+--bridge-optional
+status,live-settings,car-data,gamepad,diag,touch
+# The iDrive car data src/readings.cpp and src/route.cpp read, nothing else.
+--bridge-cds
+engine.RPMSpeed,engine.temperature,driving.speedActual,sensors.fuel,sensors.temperatureExterior,driving.gear,driving.acceleration,driving.steeringWheel,engine.torque,engine.info,navigation.infoToFinalDestination,vehicle.time
+# What src/control_units.cpp asks: reads of the engine (12), the gearbox (18),
+# xDrive's transfer case (19) and the stability control (29). No other kind of request is allowed.
+--bridge-diag
+12:read,18:read,19:read,29:read
+# Settings: key|Label|default|choices, at most 12.
+--setting
+screen|Opening screen|daily|daily,daily2,sport,sportplus,track
+--setting
+speed|Speed in|mph|mph,kmh
+--setting
+speed2|Other speed unit too|on|on,off
+--setting
+units|Other units|imperial|imperial,metric
+--setting
+shift_rpm|Shift light RPM|6500|5500,6000,6250,6500,6750,7000
+--setting
+redline|Redline RPM|7000|6500,6750,7000,7250,7500,7750
+--setting
+shift_light|Shift light|strobe|strobe,steady
+--setting
+tire_psi|Tire target (cold psi)|38|32,34,36,38,40,42
+--setting
+tune|Tune (gauge range)|stock|stock,stage1,stage2,big_turbo
+--setting
+boost_alert|Boost alert (psi)|off|off,18,21,24,27,30
+--setting
+source|Data source|car|car,demo
+--setting
+debug_log|Debug log|off|off,on
+# What the phone app shows before an install.
+--property
+Licence|MPL-2.0
+--text
+Five screens for a GR Supra, and for BMWs with the same iDrive: two everyday, sport, sport+, track.
+--text
+Speed, RPM with a shift light, boost, torque, power, temperatures, tires, distance left of iDrive's route.
+--text
+Reads iDrive's car data and asks the engine, gearbox, xDrive and stability computers for values.
+--text
+It changes nothing in the car. Use it while parked.
+--text=
+--text
+Not affiliated with or endorsed by Toyota or BMW AG.
