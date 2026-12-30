@@ -15,8 +15,9 @@ installed and launched through [NBT Manager](https://github.com/NBTFoundry/manag
 
 ![The Sport screen](docs/screen-sport.png)
 
-Five gauge screens for a Toyota GR Supra (A90), and for BMWs and MINIs with
-the same iDrive. Turn the knob to change the screen, push it for the settings,
+Six gauge screens for a Toyota GR Supra (A90), and for BMWs and MINIs with
+the same iDrive. Turn the knob to change the screen, push it for the settings
+(there, Configure screens hides the ones you do not use),
 hold BACK to close.
 
 | Screen | Shows |
@@ -26,16 +27,17 @@ hold BACK to close.
 | [Sport](docs/screen-sport.png) | Shift lights, RPM, speed, gear, torque, power, temperatures, boost |
 | [Sport+](docs/screen-sportplus.png) | The torque and power graph, boost, g, temperatures, tires |
 | [Track](docs/screen-track.png) | The car with its drivetrain and each wheel, temperatures, g |
+| [GT](docs/screen-gt.png) | Two dials whose rims fill, shift bars, pedals, lamps; a middle to scroll: tires, wheels, temperatures, g, navigation |
 
-The pictures show simulated values. The turn arrow on Daily V2 needs the
+The pictures show simulated values. The turn arrow on Daily V2 and GT needs the
 native form (below); the released module shows the distance left instead.
 
 **What it reads, and why.** Nothing is written to the car.
 
 | Permission | Why |
 | --- | --- |
-| Car data | iDrive's speed, RPM, gear, fuel, temperatures, g, steering, torque, engine type, the time, and what is left of a route in its own maps (never the position) |
-| Engine data (`diag`, class `read`) | Services 01 and 22 only: boost, charge air and transmission temperature, wheel speeds, tires, xDrive. Engine 12, transmission 18, transfer case 19, stability control 29 |
+| Car data | iDrive's speed, RPM, gear, fuel, temperatures, g, steering, the time, turn signals, lights, traction control, parking brake, and what is left of a route in its own maps (never the position) |
+| Engine data (`diag`, class `read`) | Services 01 and 22 only: boost, torque, charge air, outside and transmission temperature, accelerator, gear lever, wheel speeds, tires, xDrive. Engine 12, transmission 18, transfer case 19, stability control 29 |
 | Touch, controller, gamepad | Changing screens and settings |
 
 The color zones are starting points, not the maker's limits; their sources are

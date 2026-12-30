@@ -55,8 +55,8 @@ CarLook look_of(const Model& model, DriveChoice choice, bool transfer_case, int 
  * usual one with that many cylinders. */
 Engine engine_of(const Model& model, int cylinders, bool diesel);
 
-/* The number of cylinders in iDrive's engine.info text; 0 when none. */
-int cylinders_of(const char* text);
+/* The cylinders a model most often has. */
+int usual_cylinders(const Model& model);
 
 /* A diesel turns slower: these for `model`'s. */
 const int kDieselShift = 4700, kDieselRedline = 5300;

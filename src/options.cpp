@@ -32,8 +32,8 @@ const Entry kEntries[kOptions] = {
     {"speed", "Speed in", "mph", {"mph", "kmh"}, {"mph", "km/h"}, 0, 0, 0},
     {"speed2", "Other speed unit too", "on", {"on", "off"}, {"On", "Off"}, 0, 0, 0},
     {"units", "Other units", "imperial", {"imperial", "metric"}, {"Imperial", "Metric"}, 0, 0, 0},
-    {"screen", "Opening screen", "daily", {"daily", "daily2", "sport", "sportplus", "track"},
-     {"Daily", "Daily V2", "Sport", "Sport+", "Track"}, 0, 0, 0},
+    {"screen", "Opening screen", "daily", {"daily", "daily2", "sport", "sportplus", "track", "gt"},
+     {"Daily", "Daily V2", "Sport", "Sport+", "Track", "GT"}, 0, 0, 0},
     {"car", "Car", "auto",
      {"auto", "supra", "1series", "2series", "m2", "3series", "3wagon", "4series", "m4", "5series", "m5", "7series",
       "x1", "x3", "x5", "mini"},
@@ -44,6 +44,9 @@ const Entry kEntries[kOptions] = {
     {"debug_log", "Debug log", "off", {"off", "on"}, {"Off", "On"}, 0, 0, 0},
     {"center", "Middle of Daily V2", "nav", {"nav", "speed", "tires", "temps", "power", "blank"},
      {"Navigation", "Speed", "Tires", "Temperatures", "Power", "Blank"}, 0, 0, 0},
+    {"gt_center", "Middle of GT", "tires", {"tires", "wheels", "temps", "gforce", "nav"},
+     {"Tires", "Wheels", "Temperatures", "G-force", "Navigation"}, 0, 0, 0},
+    {"hidden", "Hidden screens", "0", {}, {}, 0, (1 << kScreens) - 2, 1},  // never all of them
 };
 const char kHeader[] = "SUPRADASH1\n", kFile[] = "dash-options";
 
@@ -143,6 +146,50 @@ void Options::set(Option option, const char* value) {
   copy(ours_[option], strcmp(kept, base(option)) ? kept : "");
   copy(over_[option], manager_[option]);
 }
+
+bool Options::shown(int screen) const { return !(atoi(get(kHidden)) >> screen & 1); }
+
+int Options::shown_count() const {
+  int n = 0;
+  for (int i = 0; i < kScreens; ++i) n += shown(i);
+  return n;
+}
+
+bool Options::toggle(int screen) {
+  if (screen < 0 || screen >= kScreens || (shown(screen) && shown_count() == 1)) return false;
+  char text[kValueMax + 1];
+  snprintf(text, sizeof(text), "%d", atoi(get(kHidden)) ^ 1 << screen);
+  set(kHidden, text);
+  return true;
+}
+
+int Options::next_shown(int from, int by) const {
+  int at = from;
+  do at = (at + by + kScreens) % kScreens;
+  while (!shown(at) && at != from);
+  return at;
+}
+
+int Options::opening() const {
+  const int at = place(kEntries[kFirstScreen], get(kFirstScreen));
+  return shown(at) ? at : next_shown(at, 1);
+}
+
+void Options::step_opening(const char* value, int by, char out[kValueMax + 1]) const {
+  const Entry& e = kEntries[kFirstScreen];
+  int at = place(e, value);
+  if (at < 0 || !shown(at)) at = opening();
+  for (int to = at + by; to >= 0 && to < kScreens; to += by < 0 ? -1 : 1)
+    if (shown(to)) {
+      at = to;
+      break;
+    }
+  copy(out, e.values[at]);
+}
+
+int Options::screens_named() { return listed(kEntries[kFirstScreen]); }
+
+const char* Options::screen_name(int screen) { return kEntries[kFirstScreen].names[screen]; }
 
 size_t Options::write(char* out, size_t size) const {
   size_t at = static_cast<size_t>(snprintf(out, size, "%s", kHeader));

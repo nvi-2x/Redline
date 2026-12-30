@@ -15,6 +15,12 @@ namespace supra {
 
 enum CenterView { kRouteView, kSpeedView, kTyreView, kTempView, kPowerView, kBlankView, kViews };
 
+/* The GT screen's middle: a tilt up or down, or a tap on its left or right
+ * half, goes one on. True when `options` has a new view. */
+enum GtView { kGtTires, kGtWheels, kGtHeat, kGtForce, kGtRoute, kGtViews };
+GtView gt_view(const Options& options);
+bool gt_move(const nbt::ui::NavEvent& event, Options* options);
+
 class CenterState {
  public:
   // On the 1280 x 480 page.

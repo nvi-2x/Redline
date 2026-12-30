@@ -30,12 +30,12 @@ const Source kSources[kChannels] = {
     {"engine.temperature", "oil", "oil", -60, 254},
     {"sensors.fuel", "tanklevel", "fuel", 1, 150},  // 0 before the car gives one
     {"sensors.fuel", "range", "range", 1, 3000},
-    {"sensors.temperatureExterior", "temperatureExterior", "outside", -60, 80},
+    {NULL, NULL, "outside", -39, 80},
     {"driving.gear", "gear", "gear", -2, 12},
     {"driving.acceleration", "lateral", "lateral g", -30, 30},
     {"driving.acceleration", "longitudinal", "longitudinal g", -30, 30},
     {"driving.steeringWheel", "angle", "steering", -1000, 1000},
-    {"engine.torque", "torque", "torque", -500, 1500},
+    {NULL, NULL, "torque", -500, 1500},
     {NULL, NULL, "boost", -110, 400},
     {NULL, NULL, "power", -400, 1300},
     {NULL, NULL, "gearbox oil", -47, 200},
@@ -43,6 +43,8 @@ const Source kSources[kChannels] = {
     {NULL, NULL, "charge air", -39, 200},
     {NULL, NULL, "front axle torque", -500, 5000},
     {NULL, NULL, "xDrive state", 0, 1},
+    {NULL, NULL, "accelerator", 0, 100},
+    {NULL, NULL, "gear lever", 1, 3},
     {NULL, NULL, "wheel speed FL", 0, 400},
     {NULL, NULL, "wheel speed FR", 0, 400},
     {NULL, NULL, "wheel speed RL", 0, 400},
@@ -162,6 +164,76 @@ Level tyre_level(float bar, float target_bar) {
   return bar < target_bar * 0.9f || bar > target_bar * 1.25f ? kCaution : kNormal;
 }
 
+int shift_steps(const Reading& rpm, int limit) {
+  if (!rpm.ok) return 0;
+  const int over = static_cast<int>(rpm.value) - (limit - kShiftFrom);
+  if (over < 0) return 0;
+  return over >= kShiftFrom ? kShiftNow : 1 + over * kShiftSteps / kShiftFrom;
+}
+
+bool grip_of(const Readings& r, Grip* out) {
+  memset(out, 0, sizeof(*out));
+  float fast = 0, slow = 1000;
+  for (int i = 0; i < 4; ++i) {
+    if (!r.at[kWheel + i].ok) return false;
+    fast = fmaxf(fast, r.at[kWheel + i].value);
+    slow = fminf(slow, r.at[kWheel + i].value);
+  }
+  const float kLost = 8;  // %, more than a bend's inner wheel or a worn tyre makes
+  const bool hard = r.at[kLongitudinal].ok && r.at[kLongitudinal].value < -3;
+  float slip[4];
+  if (!wheel_slip(r, slip)) return false;
+  for (int i = 0; i < 4 && fast >= 10; ++i) {
+    // Braking, against the fastest of all: both wheels of a side may lock.
+    out->locks[i] = hard && (r.at[kWheel + i].value - fast) / fast * 100 <= -kLost;
+    out->spins[i] = !hard && slip[i] >= kLost;
+    out->any_lock = out->any_lock || out->locks[i];
+    out->any_spin = out->any_spin || out->spins[i];
+  }
+  return true;
+}
+
+uint32_t tyre_heat_color(float celsius) {
+  static const struct { float at; int r, g, b; } kStops[] = {
+      {5, 0x3b, 0x9d, 0xff}, {65, 0x3d, 0xdc, 0x84}, {85, 0xff, 0xc2, 0x33}, {104, 0xff, 0x45, 0x3a}};
+  int i = 0;
+  while (i < 2 && celsius > kStops[i + 1].at) ++i;
+  float part = (celsius - kStops[i].at) / (kStops[i + 1].at - kStops[i].at);
+  part = part < 0 ? 0 : part > 1 ? 1 : part;
+  const float r = static_cast<float>(kStops[i].r) + static_cast<float>(kStops[i + 1].r - kStops[i].r) * part,
+              g = static_cast<float>(kStops[i].g) + static_cast<float>(kStops[i + 1].g - kStops[i].g) * part,
+              b = static_cast<float>(kStops[i].b) + static_cast<float>(kStops[i + 1].b - kStops[i].b) * part;
+  return static_cast<uint32_t>(r) << 16 | static_cast<uint32_t>(g) << 8 | static_cast<uint32_t>(b);
+}
+
+void lamps_of(int first_dsc, Lamps* lamps) {
+  const int turn = lamps->raw[0], high = lamps->raw[1], parking = lamps->raw[2], dsc = lamps->raw[3];
+  lamps->left = turn == 1 || turn == 3;  // 3: both
+  lamps->right = turn == 2 || turn == 3;
+  lamps->lights = high < 0 && parking < 0 ? Lamps::kLightsUnknown
+                  : high == 1             ? Lamps::kLightsHigh
+                  : parking == 1          ? Lamps::kLightsLow
+                                          : Lamps::kLightsOff;
+  lamps->traction = dsc < 0 || first_dsc < 0 ? Lamps::kTractionUnknown
+                    : dsc == first_dsc       ? Lamps::kTractionOn
+                                             : Lamps::kTractionOff;
+  lamps->parked = lamps->raw[4] == 2;  // 1: released
+}
+
+void read_lamps(const nbt::app::CarData& car, Lamps* out) {
+  static const struct { const char *property, *key; } kLamps[Lamps::kRaw] = {
+      {"controls.turnSignal", "turnSignal"}, {"controls.lights", "brights"},
+      {"controls.lights", "parking"}, {"driving.DSCActive", "DSCActive"},
+      {"driving.parkingBrake", "parkingBrake"}};
+  for (int i = 0; i < Lamps::kRaw; ++i) {
+    char text[201];
+    double number = 0;
+    const bool ok = car.read(kLamps[i].property, text, sizeof(text), NULL) && json_number(text, kLamps[i].key, &number) &&
+                    number >= 0 && number < 255;
+    out->raw[i] = ok ? static_cast<int>(number) : -1;
+  }
+}
+
 Level slip_level(float percent) {
   const float size = fabsf(percent);
   return size >= 10 ? kDanger : size >= 4 ? kCaution : kNormal;
@@ -225,6 +297,7 @@ int read_car(const nbt::app::CarData& car, Readings* out) {
     const Channel channel = static_cast<Channel>(i);
     out->at[i].ok = false;
     out->at[i].value = 0;
+    if (!kSources[i].property) continue;
     char text[201];
     double number = 0;
     // iDrive writes a value when it changes: an old one is still current.
@@ -321,14 +394,24 @@ void read_demo(uint64_t now_ms, const DemoCar& car, Readings* out) {
   set(out, kGearbox, 50 + 65 * slow);
   set(out, kIntake, 24 + 20 * slow);
   set(out, kCharge, 30 + 50 * slow);
+  set(out, kPedal, along < -9 ? 0 : 100 * load);
+  set(out, kLever, now_ms % 48000 < 24000 ? kLeverDrive : kLeverManual);
+  // One signal, then the other; the lights through their steps; the traction
+  // control off in every other lap.
+  out->lamps.raw[0] = t > 13 && t < 15 ? 2 : t > 20 && t < 22 ? 1 : 0;
+  out->lamps.raw[1] = now_ms % 36000 >= 24000;
+  out->lamps.raw[2] = now_ms % 36000 >= 12000;
+  out->lamps.raw[3] = now_ms % 48000 < 24000 ? 1 : 0;
+  out->lamps.raw[4] = t < 1.5f ? 2 : 1;
+  lamps_of(1, &out->lamps);
   demo_route(now_ms, &out->route);
   for (int i = 0; i < 4; ++i) {
     const float turn = side / 9.2f * (i & 1 ? 0.03f : -0.03f);
     // The wheels that push most spin; with all four driven, less.
-    const float slip = i < 2 && along < -9 ? -0.05f : (i < 2) == front_first ? spin * (all ? 0.4f : 1) : 0;
+    const float slip = i < 2 && along < -9 ? (i == 0 && t > 13 && now_ms % 600 < 350 ? -0.16f : -0.05f) : (i < 2) == front_first ? spin * (all ? 0.4f : 1) : 0;
     set(out, kWheel + i, speed * (1 + turn + slip));
     set(out, kTyre + i, car.tyre_bar - 0.07f + 0.32f * slow + 0.03f * static_cast<float>(i) - (i == 2 ? 0.35f * (1 - slow) : 0));
-    set(out, kTyreTemp + i, 28 + 34 * slow + 2 * static_cast<float>(i & 1) + 3 * static_cast<float>(i >> 1));
+    set(out, kTyreTemp + i, 28 + 68 * slow + 2 * static_cast<float>(i & 1) + 3 * static_cast<float>(i >> 1));
   }
 }
 

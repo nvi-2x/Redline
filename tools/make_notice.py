@@ -52,6 +52,8 @@ def main():
         "MPL-2.0: this application and the NBT App SDK (https://github.com/NBTFoundry/sdk)\n\n"
         + (ROOT / "LICENSES/MPL-2.0.txt").read_text(),
         sdk_notices,
+        "Michroma, the figures of the GT screen (https://github.com/googlefonts/Michroma-font)\n\n"
+        + (ROOT / "tools/fonts/Michroma-OFL.txt").read_text(encoding="utf-8"),
         "picolibc, the C library of the NBT toolchain's runtime, linked statically "
         "(https://github.com/picolibc/picolibc)\n\n"
         + (runtime / "COPYING.picolibc").read_text() + RULE.lstrip("\n")

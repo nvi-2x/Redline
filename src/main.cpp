@@ -42,7 +42,6 @@ int number(const char* text, int low, int high, int fallback) {
 /* What the car told about itself. */
 struct Found {
   const supra::Model* model;  // by its model code
-  int cylinders;              // 0: not known yet
   bool transfer_case, diesel;
   bool named;                 // the car has a model code
 };
@@ -61,7 +60,7 @@ Config read_config(supra::Options& options, const Found& found) {
   const supra::Choice* const choice = supra::choice_of(options.get(supra::kCarIs));
   const bool other = choice && found.named && &model != found.model;
   const bool diesel = found.diesel && !other;
-  const int cylinders = choice && (other || !found.cylinders) ? choice->cylinders : found.cylinders;
+  const int cylinders = choice ? choice->cylinders : 0;
   options.car_standard(supra::kShiftRpm, diesel ? supra::kDieselShift : model.shift);
   options.car_standard(supra::kRedline, diesel ? supra::kDieselRedline : model.redline);
   options.car_standard(supra::kTirePsi, model.tyre_psi);
@@ -74,11 +73,7 @@ Config read_config(supra::Options& options, const Found& found) {
   config.look.steering = model.steering;
   config.look.tank = static_cast<float>(model.tank);
   config.look.engine = supra::engine_of(model, config.look.car.cylinders, diesel);
-  const char* page = options.get(supra::kFirstScreen);
-  config.page = !strcmp(page, "sport") ? supra::kSport
-                : !strcmp(page, "daily2") ? supra::kDailyTwo
-                : !strcmp(page, "sportplus") ? supra::kSportPlus
-                : !strcmp(page, "track") ? supra::kTrackDay : supra::kDaily;
+  config.page = static_cast<supra::Page>(options.opening());
   config.look.units.mph = strcmp(options.get(supra::kSpeedIn), "kmh") != 0;
   config.look.units.metric = !strcmp(options.get(supra::kOtherUnits), "metric");
   config.look.second_speed = strcmp(options.get(supra::kSpeedToo), "off") != 0;
@@ -95,6 +90,7 @@ Config read_config(supra::Options& options, const Found& found) {
   config.look.boost_alert =
       static_cast<float>(number(options.get(supra::kBoostAlert), 10, 60, 0)) * supra::kBarPerPsi * 100.0f;
   config.look.center = supra::CenterState::view(options);
+  config.look.gt_center = supra::gt_view(options);
   config.demo = !strcmp(options.get(supra::kSource), "demo");
   nbt::app::log_set_debug(!strcmp(options.get(supra::kDebugLog), "on"));
   return config;
@@ -141,6 +137,30 @@ class Report {
   bool seen_[supra::kChannels];
 };
 
+/* The lamps, and in the log how iDrive counts them: that is not documented. */
+class LampReader {
+ public:
+  LampReader() : first_dsc_(-1), lines_(0) {
+    for (int i = 0; i < supra::Lamps::kRaw; ++i) last_[i] = -1;
+  }
+  void read(const nbt::app::CarData& car, supra::Lamps* out) {
+    static const char* const kNames[supra::Lamps::kRaw] = {"turn signal", "high beam", "parking light", "traction control",
+                                                               "parking brake"};
+    supra::read_lamps(car, out);
+    if (first_dsc_ < 0) first_dsc_ = out->raw[3];
+    supra::lamps_of(first_dsc_, out);
+    for (int i = 0; i < supra::Lamps::kRaw; ++i) {
+      if (out->raw[i] == last_[i] || lines_ >= 60) continue;
+      last_[i] = out->raw[i];
+      ++lines_;
+      nbt::app::log_info("lamp %s: %d", kNames[i], last_[i]);
+    }
+  }
+
+ private:
+  int first_dsc_, last_[supra::Lamps::kRaw], lines_;
+};
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -156,7 +176,7 @@ int main(int argc, char** argv) {
   // CarPlay's configuration names the model; NBT_CARPLAY_INI: a test's.
   nbt::app::CarProfile profile;
   const bool named = nbt::app::read_car_profile(&profile, getenv("NBT_CARPLAY_INI"));
-  Found found = {&supra::model_of(profile.model), 0, false, false, named && profile.model[0]};
+  Found found = {&supra::model_of(profile.model), false, false, named && profile.model[0]};
   options.car_found(found.named ? found.model->code : "");
   Config config = read_config(options, found);
   nbt::app::log_info("car: %s, drawn as %s", !named ? "no profile" : profile.model[0] ? profile.model : "no model",
@@ -206,9 +226,10 @@ int main(int argc, char** argv) {
   /* 4. The loop: input, readings, the heartbeat with the status line and the
    * settings, the screen drawn where it changed, then a short sleep. */
   const uint64_t start = nbt::app::monotonic_ms();
-  uint64_t read_at = 0, asked_at = 0;
+  uint64_t read_at = 0;
   int given = 0;
   Report report(start);
+  LampReader lamps;
   while (!lifecycle.stopping()) {
     const uint64_t now = nbt::app::monotonic_ms();
     window.poll(now);
@@ -224,6 +245,15 @@ int main(int argc, char** argv) {
           if (!options.save(lifecycle.data_dir())) nbt::app::log_info("the settings could not be saved");
         }
         if (result != supra::CenterState::kNotMine) continue;
+      }
+      if (page == supra::kGt && !menu.is_open()) {
+        if (event.key == nbt::ui::kNavTap) screen.to_page(window, &event.x, &event.y);
+        if (supra::gt_move(event, &options)) {
+          config.look.gt_center = supra::gt_view(options);
+          nbt::app::log_info("gt view %d", config.look.gt_center);
+          if (!options.save(lifecycle.data_dir())) nbt::app::log_info("the settings could not be saved");
+          continue;
+        }
       }
       if (event.key == nbt::ui::kNavQuit) {
         nbt::app::log_info("BACK held: closing");
@@ -241,11 +271,11 @@ int main(int argc, char** argv) {
         if (!menu.is_open()) nbt::app::log_info("settings page closed");
       } else if (event.key == nbt::ui::kNavNext || event.key == nbt::ui::kNavRight ||
                  event.key == nbt::ui::kNavPageDown) {
-        page = static_cast<supra::Page>((page + 1) % supra::kPages);
+        page = static_cast<supra::Page>(options.next_shown(page, 1));
         nbt::app::log_info("screen %d", page);
       } else if (event.key == nbt::ui::kNavPrev || event.key == nbt::ui::kNavLeft ||
                  event.key == nbt::ui::kNavPageUp) {
-        page = static_cast<supra::Page>((page + supra::kPages - 1) % supra::kPages);
+        page = static_cast<supra::Page>(options.next_shown(page, -1));
         nbt::app::log_info("screen %d", page);
       } else if (event.key == nbt::ui::kNavSelect || event.key == nbt::ui::kNavOption) {
         menu.open();
@@ -253,24 +283,17 @@ int main(int argc, char** argv) {
       }
     }
 
-    // iDrive may know the engine only a while after the start.
-    char info[256];
-    if (!found.cylinders && have_car && now - asked_at >= 1000) {
-      asked_at = now;
-      if (car.read("engine.info", info, sizeof(info), NULL) && (found.cylinders = supra::cylinders_of(info)) != 0) {
-        nbt::app::log_info("car: %d cylinders", found.cylinders);
-        learnt = true;
-      }
-    }
     if (config.demo) {
       supra::read_demo(now - start, demo_car(config.look), &readings);
       supra::demo_turn(now - start, config.look.units.metric, &readings.turn);
     } else if (now - read_at >= kReadMs) {
       read_at = now;
       memset(&readings, 0, sizeof(readings));
-      computers.want_wheels(page == supra::kTrackDay);
+      computers.want_wheels(page == supra::kTrackDay || page == supra::kGt);
+      computers.want_pedal(page == supra::kGt);
       given = have_car ? supra::read_car(car, &readings) : 0;
-      if (have_car && page == supra::kDailyTwo) 
+      if (have_car) lamps.read(car, &readings.lamps);
+      if (have_car && (page == supra::kDailyTwo || page == supra::kGt))
         route.read(car, readings.at[supra::kSpeed].ok ? readings.at[supra::kSpeed].value : -1, now, &readings.route);
       if (guidance->started()) {
         guidance->read(&readings.turn);
@@ -279,7 +302,6 @@ int main(int argc, char** argv) {
           nbt::app::log_info("turns: iDrive guides the cluster");
         }
       }
-      computers.want_torque(!readings.at[supra::kTorque].ok);
       const char kind = (found.named ? *found.model : model_now(options, found)).drive;
       computers.want_transfer_case(kind == 'x' || kind == 'f');
       if (computers.transfer_case() && !found.transfer_case) {
@@ -309,6 +331,7 @@ int main(int argc, char** argv) {
       const Config before = config;
       config = read_config(options, found);
       if (theirs && config.page != before.page) page = config.page;
+      if (!options.shown(page)) page = static_cast<supra::Page>(options.next_shown(page, 1));
       if (other_lap(before, config)) screen.reset_peaks();  // no demo peak among the car's
       if (!config.demo && lifecycle.is_user_mode()) (void)computers.start(), (void)guidance->start();
       read_at = 0;  // no demo value stays on the screen

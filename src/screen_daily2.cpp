@@ -75,21 +75,8 @@ bool Screen::build_daily2(lv_obj_t* page) {
   // Navigation: iDrive's own route, no map (route.hpp): its next turn where
   // the car tells it (guidance.hpp), else only what is left of the way.
   lv_obj_t* view = t.views[kRouteView];
-  t.arrow.build(view, 30, 24, 136);
-  t.turn_far = put(view, kFigures, kText, "", kMiddle, 272, 52);
-  t.turn_unit = put(view, kMedium, kMuted, "", kMiddle, 272, 118);
-  t.road = put(view, kMedium, kText, "", kMiddle, half, 184);
-  t.way_far = put(view, kFigures, kText, "", kMiddle, half, 70);
-  t.way_unit = put(view, kMedium, kMuted, "", kMiddle, half, 140);
-  t.line = make_box(view, 24, 230, kMidW - 48, 1, kEdge, 0);
-  for (int i = 0; i < 3; ++i) {
-    const Side align = i == 0 ? kLeft : i == 1 ? kMiddle : kRight;
-    const int x = i == 0 ? 24 : i == 1 ? half : kMidW - 24;
-    t.rest[i] = put(view, kMedium, kText, "", align, x, 258);
-    t.rest_name[i] = caption(view, "", align, x, 294);
-  }
-  t.no_route = put(view, kMedium, kText, "", kMiddle, half, 146);
-  t.how = put(view, kTiny, kMuted, "", kMiddle, half, 182);
+  static const RouteLayout kPlaces = {30, 24, 136, 272, 52, 118, 184, 70, 140, 230, 258, 294, 146, 182};
+  build_route(t.way, view, kPlaces);
 
   view = t.views[kSpeedView];
   t.big_speed = put(view, kGiant, kText, "--", kMiddle, half, 80);
@@ -152,8 +139,26 @@ bool Screen::build_daily2(lv_obj_t* page) {
   return true;
 }
 
-void Screen::update_route(const Route& route, const Turn& turn) {
-  Two& t = two_;
+void Screen::build_route(Way& t, lv_obj_t* view, const RouteLayout& at) {
+  const int half = kMidW / 2;
+  t.arrow.build(view, at.arrow_x, at.arrow_y, at.arrow);
+  t.turn_far = put(view, kFigures, kText, "", kMiddle, at.far_x, at.far_y);
+  t.turn_unit = put(view, kMedium, kMuted, "", kMiddle, at.far_x, at.unit_y);
+  t.road = put(view, kMedium, kText, "", kMiddle, half, at.road_y);
+  t.way_far = put(view, kFigures, kText, "", kMiddle, half, at.way_y);
+  t.way_unit = put(view, kMedium, kMuted, "", kMiddle, half, at.way_unit_y);
+  t.line = make_box(view, 24, at.line_y, kMidW - 48, 1, kEdge, 0);
+  for (int i = 0; i < 3; ++i) {
+    const Side align = i == 0 ? kLeft : i == 1 ? kMiddle : kRight;
+    const int x = i == 0 ? 24 : i == 1 ? half : kMidW - 24;
+    t.rest[i] = put(view, kMedium, kText, "", align, x, at.rest_y);
+    t.rest_name[i] = caption(view, "", align, x, at.name_y);
+  }
+  t.no_route = put(view, kMedium, kText, "", kMiddle, half, at.none_y);
+  t.how = put(view, kTiny, kMuted, "", kMiddle, half, at.how_y);
+}
+
+void Screen::update_route(Way& t, const Route& route, const Turn& turn) {
   char text[24] = "";
   const bool way = route.guided || turn.ok, turns = turn.ok && (turn.bend != kNoBend || turn.distance[0]);
   const float km = route.guided ? route.km : turn.km_left;
@@ -266,7 +271,7 @@ void Screen::update_daily2(const Readings& r, const CenterState& center, uint64_
     set_text(t.view_name, blank ? "" : kViewNames[t.view]);
   }
   switch (look_.center) {
-    case kRouteView: update_route(r.route, r.turn); break;
+    case kRouteView: update_route(t.way, r.route, r.turn); break;
     case kBlankView: break;
     case kSpeedView:
       show_value(t.big_speed, kSpeed, speed, false, units);

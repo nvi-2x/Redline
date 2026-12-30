@@ -38,20 +38,38 @@ enum Channel {
   kCharge,         // the air behind the turbo's cooler, degrees C
   kFrontTorque,    // what xDrive's clutch sends to the front wheels, Nm at the wheels
   kXdriveOn,       // 1, or 0 while it is switched off
+  kPedal,          // the accelerator, %
+  kLever,          // how the gearbox shifts: kLeverDrive...
   kWheel,          // km/h, four
   kTyre = kWheel + 4,      // bar, four
   kTyreTemp = kTyre + 4,   // the air in the tyre, degrees C, four
   kChannels = kTyreTemp + 4
 };
 const int kCarDataChannels = kTorque + 1;
+enum { kLeverDrive = 1, kLeverSport, kLeverManual };  // kLever
 
 struct Reading {
   bool ok;  // false: the car gives none; shown as "--", never as a number
   float value;
 };
 
+/* The cluster's lamps that iDrive tells. Its numbers are not documented:
+ * lamps_of() says how each is taken, and main logs every change of them. */
+struct Lamps {
+  bool left, right;  // turn signals
+  enum Lights { kLightsUnknown, kLightsOff, kLightsLow, kLightsHigh } lights;
+  enum Traction { kTractionUnknown, kTractionOn, kTractionOff } traction;
+  bool parked;  // the parking brake is on
+  enum { kRaw = 5 };
+  int raw[kRaw];  // turn signal, high beam, parking light, DSCActive, parking brake; -1: none
+};
+/* `raw` into the lamps. `first_dsc`: DSCActive as first seen (-1: not yet):
+ * every start switches the control on, so another value means it was changed. */
+void lamps_of(int first_dsc, Lamps* lamps);
+
 struct Readings {
   Reading at[kChannels];
+  Lamps lamps;
   Route route;  // iDrive's own navigation, and the clock
   Turn turn;    // its next turn
 };
@@ -105,6 +123,25 @@ Level slip_level(float percent);
  * -). False without the four speeds. */
 bool wheel_slip(const Readings& readings, float percent[4]);
 
+/* Which wheels have lost their grip, by their speeds: spinning under power, or
+ * nearly locked under hard braking, where ABS then works. Worked out from ten
+ * readings a second: a short one is missed. False without the four speeds. */
+struct Grip {
+  bool spins[4], locks[4];
+  bool any_spin, any_lock;
+};
+bool grip_of(const Readings& readings, Grip* out);
+
+/* Shift lights as on a race car, not a rev counter: how many of kShiftSteps are
+ * lit. None until kShiftFrom rpm before `limit`, all of them just before it;
+ * from the limit on they flash (kShiftNow). */
+enum { kShiftSteps = 10, kShiftFrom = 2000, kShiftNow = kShiftSteps + 1 };
+int shift_steps(const Reading& rpm, int limit);
+
+/* A tyre's colour by its temperature, without steps: blue, green at what suits
+ * road and track on average, yellow, red (docs/limits.md). */
+uint32_t tyre_heat_color(float celsius);
+
 /* The front tyres' slip angle less the rear ones', degrees: above 0 the car
  * understeers, below it oversteers. ESTIMATED from steering, sideways
  * acceleration and speed (the single-track model); the car measures no slip
@@ -132,6 +169,9 @@ const char* channel_name(Channel channel);
 
 /* The latest value of every channel iDrive has; how many the car gave. */
 int read_car(const nbt::app::CarData& car, Readings* out);
+
+/* The lamps iDrive tells, before lamps_of(). */
+void read_lamps(const nbt::app::CarData& car, Lamps* out);
 
 /* Adds the power where torque and rpm are known. */
 void add_power(Readings* out);

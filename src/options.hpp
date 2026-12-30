@@ -13,11 +13,20 @@
 
 namespace supra {
 
+/* The gauge screens, in the knob's order. A new one goes at the end (the
+ * driver's hidden ones are kept by place) and into kFirstScreen's choices in
+ * options.cpp; the checklist "Configure screens" then has it, ticked. A unit
+ * test fails when its name is missing. */
+enum Page { kDaily, kDailyTwo, kSport, kSportPlus, kTrackDay, kGt, kPages };
+enum { kScreens = kPages };
+
 enum Option {
   kShiftRpm, kRedline, kShiftLight, kTune, kBoostAlert, kTirePsi,
   kSpeedIn, kSpeedToo, kOtherUnits, kFirstScreen, kCarIs, kDriveIs, kSource, kDebugLog,
   kOnPage,  // those before it are on the settings page
   kCenter = kOnPage,  // what the second daily screen's middle shows
+  kGtCenter,  // the GT screen's
+  kHidden,  // the screens the driver took away: a bit each, so that a new screen is there
   kOptions
 };
 
@@ -42,6 +51,21 @@ class Options {
   /* The same in `folder` (NBT_DATA_DIR); false when it cannot. */
   bool save(const char* folder) const;
   void load(const char* folder);
+
+  /* Which gauge screens the knob goes through; one always stays. */
+  bool shown(int screen) const;
+  int shown_count() const;
+  /* False, and nothing changed, for the last one shown. */
+  bool toggle(int screen);
+  /* The next one shown, `by` 1 or -1 round the circle; `from` when alone. */
+  int next_shown(int from, int by) const;
+  /* The opening screen, or the next one shown when that is hidden. */
+  int opening() const;
+  static const char* screen_name(int screen);
+  /* How many opening screens can be chosen: as many as there are screens. */
+  static int screens_named();
+  /* The opening screen's choice `by` places from `value`, hidden ones left out. */
+  void step_opening(const char* value, int by, char out[kValueMax + 1]) const;
 
   static const char* label(Option option);
   /* `value` in words. */

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-/* Redline's four screens: everyday driving, sport, sport+ (the graph) and
- * track. */
+/* Redline's screens: two for everyday, sport, sport+ (the graph), track, GT. */
 #ifndef SUPRA_DASH_SCREEN_HPP
 #define SUPRA_DASH_SCREEN_HPP
 
@@ -9,6 +8,7 @@
 #include "nbt/ui/window.hpp"
 #include "center.hpp"
 #include "dials.hpp"
+#include "gt_parts.hpp"
 #include "menu.hpp"
 #include "power_curve.hpp"
 #include "readings.hpp"
@@ -18,7 +18,6 @@ namespace supra {
 
 const int kWidth = 1280, kHeight = 480;
 
-enum Page { kDaily, kDailyTwo, kSport, kSportPlus, kTrackDay, kPages };
 
 /* What the settings choose about the look. */
 struct Look {
@@ -33,6 +32,7 @@ struct Look {
   float wheelbase, steering, tank;  // the car's (Model)
   Engine engine;                    // how large its gauges are
   CenterView center;                // the second daily screen's middle
+  GtView gt_center;                 // the GT screen's
 };
 
 /* An rpm number's colour: yellow near the shift point or the redline, then
@@ -74,6 +74,20 @@ class Screen {
     BandBar bar;
   };
 
+  /* iDrive's route: the next turn, else the way left; time and arrival. */
+  struct Way {
+    TurnArrow arrow;
+    Text turn_far, turn_unit, road, way_far, way_unit, no_route, how, rest[3], rest_name[3];
+    lv_obj_t* line;
+  };
+  struct RouteLayout {
+    int arrow_x, arrow_y, arrow, far_x, far_y, unit_y, road_y, way_y, way_unit_y, line_y, rest_y, name_y, none_y, how_y;
+  };
+  struct GtCar {
+    lv_obj_t* tyres[4];
+    uint32_t colors[4];
+  };
+
   bool build();
   /* The screens are drawn 1280 wide; on another panel into a frame of our
    * own of the panel's proportions, which the graphics chip then scales. */
@@ -94,7 +108,13 @@ class Screen {
   void build_boost_scale(lv_obj_t* parent, int x, int y, int w);
   void update_daily(const Readings& r, uint64_t now_ms);
   void update_daily2(const Readings& r, const CenterState& center, uint64_t now_ms);
-  void update_route(const Route& route, const Turn& turn);
+  void build_route(Way& way, lv_obj_t* view, const RouteLayout& at);
+  void update_route(Way& way, const Route& route, const Turn& turn);
+  bool build_gt(lv_obj_t* page);
+  void build_gt_car(GtCar& car, lv_obj_t* view);
+  void update_gt_car(GtCar& car, const Readings& r, const Grip& grip, float angle, uint64_t now_ms);
+  void update_gt(const Readings& r, const Options& options, uint64_t now_ms);
+  void update_gt_middle(const Readings& r, const Grip& grip, float angle, bool angled, uint64_t now_ms);
   void update_tiles(const Readings& r, const CenterState& center);
   /* Twelve hours with miles, else 24. */
   int clock_hour(int hour) const { return look_.units.mph ? (hour + 11) % 12 + 1 : hour; }
@@ -148,9 +168,8 @@ class Screen {
     Text speed, speed_other, range, fuel, rpm, coolant, outside, clock, view_name;
     lv_obj_t *views[kViews], *dots[kViews];
     int view;
-    TurnArrow arrow;
-    Text turn_far, turn_unit, road, way_far, way_unit, no_route, how, rest[3], rest_name[3];
-    lv_obj_t *line, *card, *arrows[2];
+    Way way;
+    lv_obj_t *card, *arrows[2];
     Text big_speed, big_other;
     CarView car;
     DailyTyre tyres[4];
@@ -207,6 +226,29 @@ class Screen {
   Tyre track_tyres_[4];
   CarView track_car_;
   Balance balance_;
+
+  // GT.
+  struct Gt3 {
+    enum { kTrail = 12 };
+    GtFace face;
+    GtRing speed_ring, rpm_ring, fuel_ring, boost_ring;
+    GtBars bars;
+    GearText gear;
+    GtLamp lamps[4], signals[2];
+    lv_obj_t *shift_dot, *gear_box, *lever_box, *brake, *gas, *foot, *force;
+    lv_obj_t *views[kGtViews], *dots[kPages], *trail[kTrail];
+    Text speed, lever, lever_name, boost, traction_off, view_name, angle_word;
+    Value range;
+    Value foot_heat[3], first[2][4], second[2][4], angle, forces[3];
+    GtCar cars[2];
+    Temperature temps[3], air[2];
+    Way way;
+    float top;  // the speed ring's end
+    bool dot_lit;
+    int brake_high, gas_high, range_wide, view, dots_for, trail_x[kTrail], trail_y[kTrail];
+    uint64_t trail_at;
+  };
+  Gt3 gt_;
   Value track_side_, track_along_, track_max_, track_balance_;
   Text track_balance_word_;
   lv_obj_t* g_dot_;

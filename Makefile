@@ -47,8 +47,8 @@ endif
 
 # --- Our sources. An upstream project goes in third_party/ as a submodule,
 # unmodified, compiled from its own source list with -w. ---
-APP_SRC := src/main.cpp src/readings.cpp src/car.cpp src/control_units.cpp src/power_curve.cpp src/options.cpp src/menu.cpp src/widgets.cpp src/screen.cpp src/screen_daily2.cpp src/dials.cpp src/center.cpp src/route.cpp src/guidance.cpp \
-	src/car_image.c $(foreach size,16 20 24 32 44 72 128,src/fonts/dash_numbers_$(size).c)
+APP_SRC := src/main.cpp src/readings.cpp src/car.cpp src/control_units.cpp src/power_curve.cpp src/options.cpp src/menu.cpp src/widgets.cpp src/screen.cpp src/screen_daily2.cpp src/screen_gt.cpp src/gt_parts.cpp src/dials.cpp src/center.cpp src/menu_state.cpp src/route.cpp src/guidance.cpp \
+	src/car_image.c $(foreach size,16 20 24 32 44 72 128,src/fonts/dash_numbers_$(size).c) $(foreach size,16 20 44 62,src/fonts/gt_numbers_$(size).c)
 # The SDK's UI kit draws the screens in NBT Manager's look (docs/ui.md).
 APP_INC := $(NBT_SDK_INC) $(NBT_SDK_UI_INC) -Isrc
 APP_CXXFLAGS := -std=c++11 -O2 -Wall -Wextra -Werror -fno-exceptions -fno-rtti $(CXXFLAGS)
@@ -99,7 +99,7 @@ $(ASAN_APP): $(call objs,asan,$(APP_SRC)) $(NBT_SDK_UI_ASAN_LIBS)
 # --- Tests ---
 # The readings alone: iDrive's texts, missing values, units.
 UNIT_TEST := $(BUILD_DIR)/readings-test
-$(UNIT_TEST): $(call objs,asan,tests/readings_test.cpp src/readings.cpp src/car.cpp src/control_units.cpp src/power_curve.cpp src/options.cpp src/route.cpp src/center.cpp src/guidance.cpp) $(NBT_SDK_ASAN_LIBS)
+$(UNIT_TEST): $(call objs,asan,tests/readings_test.cpp src/readings.cpp src/car.cpp src/control_units.cpp src/power_curve.cpp src/options.cpp src/route.cpp src/center.cpp src/menu_state.cpp src/guidance.cpp) $(NBT_SDK_ASAN_LIBS)
 	$(CXX) $(ASAN_FLAGS) $^ $(LDFLAGS) $(NBT_SDK_HOST_LDLIBS) -o $@
 
 unit-test: $(UNIT_TEST)

@@ -165,9 +165,47 @@ class UserLaunchTest(unittest.TestCase):
     def test_the_knob_changes_the_screen(self):
         app = self.start(source="demo", screen="sport")
         self.controller.send(controller_state(1))
-        for sequence, (rotation, screen) in enumerate(((1, 3), (2, 4), (3, 0), (2, 4)), 2):
+        for sequence, (rotation, screen) in enumerate(((1, 3), (2, 4), (3, 5), (4, 0), (3, 5)), 2):
             self.controller.send(controller_state(sequence, rotation=rotation))
             app.wait(rf"screen {screen}$", timeout=3)
+        self.assertEqual(app.stop(), 0, app.seen[-20:])
+
+    def test_the_driver_hides_a_screen(self):
+        """Settings, one row up to the checklist, Sport off: the knob passes
+        it, also after the next start; hiding the one in view leaves it."""
+        app = self.start(source="demo", screen="sport")
+        sequence, turned = 0, 0
+
+        def send(keys=0, rotation=0):
+            nonlocal sequence, turned
+            sequence, turned = sequence + 1, turned + rotation
+            self.controller.send(controller_state(sequence, keys, turned))
+            time.sleep(0.12)
+
+        def press(key):
+            send(key)
+            send()
+
+        send()
+        press(PUSH)
+        send(rotation=-1)
+        press(PUSH)
+        send(rotation=2)
+        press(PUSH)
+        app.wait(r"settings changed", timeout=3)
+        self.assertIn("hidden 4 0\n", (self.tmp / "dash-options").read_text())
+        press(BACK)
+        press(BACK)
+        app.wait(r"settings page closed", timeout=3)
+        send(rotation=-1)  # from Sport+, where hiding Sport led
+        app.wait(r"screen 1$", timeout=3)
+        send(rotation=1)
+        app.wait(r"screen 3$", timeout=3)
+        self.assertEqual(app.stop(), 0, app.seen[-20:])
+        app = self.start(source="demo", screen="daily2")
+        send()
+        send(rotation=1)
+        app.wait(r"screen 3$", timeout=3)
         self.assertEqual(app.stop(), 0, app.seen[-20:])
 
     def test_a_finger_changes_the_middle_of_the_second_daily_screen(self):
@@ -204,6 +242,41 @@ class UserLaunchTest(unittest.TestCase):
         app.wait(r"middle view 3", timeout=3)
         self.assertEqual(app.stop(), 0, app.seen[-20:])
         self.assertIn("center temps nav", (self.tmp / "dash-options").read_text())
+
+    def test_the_gt_screen_and_its_lamps(self):
+        """Its middle by touch, kept for the next start; the lamps as iDrive
+        gives them, logged because their numbers are not documented."""
+        ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
+        self.addCleanup(theirs.close)
+        channel = fcntl.fcntl(ours.fileno(), fcntl.F_DUPFD, 12)
+        self.addCleanup(os.close, channel)
+        ours.close()
+        cds = self.tmp / "cds"
+        cds.mkdir(mode=0o700)
+
+        def give(name, value):
+            path, fresh = cds / f"nbt-bridge1-cds-{name}", cds / "fresh"
+            fresh.write_text(f"1 {value}\n")
+            fresh.chmod(0o600)
+            fresh.rename(path)
+
+        give("controls.lights", '{"lights":{"brights":0,"parking":1,"frontFog":0,"rearFog":0}}')
+        give("driving.DSCActive", '{"DSCActive":1}')
+        app = self.start({"NBT_TOUCH_FD": str(channel), "NBT_CDS_DIR": str(cds)},
+                         caps="show,controller,touch,car-data", fds=(channel,), screen="gt")
+        app.wait(r"lamp parking light: 1", timeout=3)
+        app.wait(r"lamp traction control: 1", timeout=3)
+        give("driving.DSCActive", '{"DSCActive":0}')
+        app.wait(r"lamp traction control: 0", timeout=3)
+        give("driving.parkingBrake", '{"parkingBrake":2}')
+        app.wait(r"lamp parking brake: 2", timeout=3)
+        for sequence, phase in enumerate((1, 3), 1):
+            theirs.send(struct.pack("<cBBBIHH", b"T", 1, 1, 0, sequence, 1280, 480) +
+                        struct.pack("<BBHH", 0, phase, 720, 300))
+            time.sleep(0.1)
+        app.wait(r"gt view 1", timeout=3)
+        self.assertEqual(app.stop(), 0, app.seen[-20:])
+        self.assertIn("gt_center wheels tires", (self.tmp / "dash-options").read_text())
 
     def test_it_reads_the_turns_iDrive_tells_the_cluster(self):
         """Copies of the cluster's traffic, as NBT Manager's `tap` hands them
@@ -266,6 +339,9 @@ class UserLaunchTest(unittest.TestCase):
                    (0x12, b"\x01\x33"): b"\x41\x33\x65",
                    (0x12, b"\x01\x62"): b"\x41\x62\xc8", (0x12, b"\x01\x63"): b"\x41\x63\x02\x58",
                    (0x18, b"\x22\x60\x00"): b"\x62\x60\x00\x7e",
+                   (0x12, b"\x01\x49"): b"\x41\x49\x26", (0x12, b"\x01\x46"): b"\x41\x46\x3c",
+                   (0x18, b"\x22\x44\x23"): b"\x62\x44\x23\x00\x02",
+                   (0x18, b"\x22\xda\x27"): b"\x62\xda\x27\x00\x04\x00\x06\x00\x00",
                    (0x12, b"\x01\x0f"): b"\x41\x0f\x46",
                    (0x12, b"\x01\x77"): b"\x41\x77\x01\x5f\x00\x00\x00",
                    (0x29, b"\x22\xdb\xe4"): b"\x62\xdb\xe4" + b"\x13\x88" * 5}
@@ -288,8 +364,9 @@ class UserLaunchTest(unittest.TestCase):
         thread.start()
         try:
             app = self.start({"NBT_DIAG_FD": "10"}, caps="show,controller,diag",
-                             fds=(channel,), screen="track")
-            for name in ("boost", "torque", "intake air", "charge air", "gearbox oil", "wheel speed RR"):
+                             fds=(channel,), screen="gt")
+            for name in ("boost", "torque", "intake air", "charge air", "gearbox oil", "wheel speed RR",
+                         "accelerator", "gear lever", "outside"):
                 line = rf"reading {name}: ok"  # they come in any order
                 if not any(re.search(line, seen) for seen in app.seen):
                     app.wait(line, timeout=10)
@@ -303,14 +380,10 @@ class UserLaunchTest(unittest.TestCase):
             self.assertIn(uds[0], (0x01, 0x22), "a request that is no read")
 
     def test_it_knows_a_bmw_and_finds_its_xdrive(self):
-        """The model from CarPlay's configuration, the cylinders from iDrive,
+        """The model from CarPlay's configuration,
         xDrive from the transfer case's answer, a larger screen."""
-        ini, cds = self.tmp / "carplay.ini", self.tmp / "cds"
+        ini = self.tmp / "carplay.ini"
         ini.write_text("[General]\nManufacturer=BMW\nModel=F31-NBTEvo-0716\n")
-        cds.mkdir(mode=0o700)
-        info = cds / "nbt-bridge1-cds-engine.info"
-        info.write_text('1 {"info":{"numberOfGears":8,"numberOfCylinders":4,"fuelType":1,"gearboxType":2,"displacement":1998}}\n')
-        info.chmod(0o600)
         ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
         self.addCleanup(theirs.close)
         channel = fcntl.fcntl(ours.fileno(), fcntl.F_DUPFD, 10)
@@ -337,12 +410,12 @@ class UserLaunchTest(unittest.TestCase):
         thread = threading.Thread(target=serve)
         thread.start()
         try:
-            app = self.start({"NBT_DIAG_FD": "10", "NBT_CARPLAY_INI": str(ini), "NBT_CDS_DIR": str(cds),
+            app = self.start({"NBT_DIAG_FD": "10", "NBT_CARPLAY_INI": str(ini),
                               "NBT_TEST_PANEL": "1440x540"}, caps="show,controller,car-data,diag", fds=(channel,),
                              size="1440x540", screen="track")
             for line in ("car: F31-NBTEvo-0716, drawn as wagon", "drawn 1280x480 for a 1440x540 screen"):
                 self.assertTrue(any(line in seen for seen in app.seen), app.seen)
-            for line in ("car: 4 cylinders", "car: xDrive", "car: diesel", "reading front axle torque: ok",
+            for line in ("car: xDrive", "car: diesel", "reading front axle torque: ok",
                          "reading xDrive state: ok"):
                 if not any(line in seen for seen in app.seen):
                     app.wait(line, timeout=15)

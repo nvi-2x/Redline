@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 /* What iDrive's car data has not: boost, gearbox oil, charge and intake
- * air, wheel speeds, tyres; torque too where iDrive has none. Asked of the car's computers through NBT Manager
+ * air, wheel speeds, tyres; torque. Asked of the car's computers through NBT Manager
  * (capability `diag`), on a thread of its own because an answer takes time.
  * Only two kinds of request exist here, both reads: OBD current data (01) and
  * read data by identifier (22). The signed package allows no other. */
@@ -35,6 +35,11 @@ enum Job {
   kJobTransferCase,  // once: xDrive?
   kJobFrontTorque,   // what xDrive sends forward, and whether it is on
   kJobXdriveOn,
+  kJobPedal,  // the accelerator: two ways
+  kJobPedalSensor,
+  kJobProgram,  // the gearbox's, then its lever: automatic, sport or manual
+  kJobLever,
+  kJobOutside,
   kJobTyre,  // four
   kJobs = kJobTyre + 4
 };
@@ -57,8 +62,8 @@ class ControlUnits {
   void stop();
   /* The wheels are asked for only while they are shown. */
   void want_wheels(bool wanted) { wheels_ = wanted; }
-  /* The torque only while iDrive gives none. */
-  void want_torque(bool wanted) { torque_ = wanted; }
+  /* The accelerator and the gear lever too. */
+  void want_pedal(bool wanted) { pedal_ = wanted; }
   /* The transfer case only on a car that may have one: elsewhere nobody
    * answers, and that takes time. */
   void want_transfer_case(bool wanted) { transfer_ = wanted; }
@@ -84,7 +89,7 @@ class ControlUnits {
   pthread_t thread_;
   pthread_mutex_t mutex_;
   bool started_;
-  volatile bool stop_, wheels_, torque_, transfer_, diesel_, transfer_case_;
+  volatile bool stop_, wheels_, pedal_, transfer_, diesel_, transfer_case_;
   Value values_[kChannels];  // under mutex_
   // The thread's own.
   uint64_t next_ms_[kJobs];
@@ -92,6 +97,8 @@ class ControlUnits {
   bool answered_[kJobs];
   float outside_air_;  // kPa, 0: not known
   float torque_reference_;  // Nm, 0: not known
+  int program_;  // the gearbox's shift program, -1: not known
+  float pedal_low_, pedal_high_;  // what its sensor gave so far
   int silent_;
   int tries_[2];  // of the two that are asked once
 };

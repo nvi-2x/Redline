@@ -6,7 +6,24 @@
 namespace supra {
 
 namespace {
+const char* const kGtKeys[kGtViews] = {"tires", "wheels", "temps", "gforce", "nav"};
 const char* const kKeys[kViews] = {"nav", "speed", "tires", "temps", "power", "blank"};  // Options' of kCenter
+}
+
+GtView gt_view(const Options& options) {
+  for (int i = 0; i < kGtViews; ++i)
+    if (!strcmp(options.get(kGtCenter), kGtKeys[i])) return static_cast<GtView>(i);
+  return kGtTires;
+}
+
+bool gt_move(const nbt::ui::NavEvent& event, Options* options) {
+  using namespace nbt::ui;
+  const int middle = (CenterState::kLeftEdge + CenterState::kRightEdge) / 2;
+  int by = event.key == kNavDown ? 1 : event.key == kNavUp ? -1 : 0;
+  if (event.key == kNavTap && event.x >= CenterState::kLeftEdge && event.x < CenterState::kRightEdge && event.y >= 150)
+    by = event.x < middle ? -1 : 1;
+  if (by) options->set(kGtCenter, kGtKeys[(gt_view(*options) + by + kGtViews) % kGtViews]);
+  return by != 0;
 }
 
 CenterView CenterState::view(const Options& options) {

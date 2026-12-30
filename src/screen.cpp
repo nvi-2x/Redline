@@ -720,7 +720,9 @@ bool Screen::build() {
     if (i != page_) lv_obj_set_hidden(pages_[i], true);
   }
   build_daily(pages_[kDaily]);
-  if (!build_daily2(pages_[kDailyTwo]) || !build_sport(pages_[kSport]) || !build_plus(pages_[kSportPlus]) || !build_track(pages_[kTrackDay])) return false;
+  if (!build_daily2(pages_[kDailyTwo]) || !build_sport(pages_[kSport]) || !build_plus(pages_[kSportPlus]) || !build_track(pages_[kTrackDay]) ||
+      !build_gt(pages_[kGt]))
+    return false;
   menu_.build(screen, kWidth, kHeight);  // last: over them all
   return true;
 }
@@ -777,6 +779,7 @@ void Screen::release() {
   surface_.release();
   two_.speed_dial.release();
   two_.rpm_dial.release();
+  gt_.face.release();
   scaler_.shutdown();
   free(scaled_.pixels);
   memset(&scaled_, 0, sizeof(scaled_));
@@ -826,10 +829,12 @@ bool Screen::show(nbt::ui::Window& window, Page page, const Readings& readings, 
   if (page == kSport) update_sport(readings, now_ms);
   if (page == kSportPlus) update_plus(readings, now_ms);
   if (page == kTrackDay) update_track(readings, now_ms);
+  if (page == kGt) update_gt(readings, options, now_ms);
   set_text(notes_[page], note);
-  const GearText* const gears[kPages] = {&daily_gear_, &two_.gear, &sport_gear_, &plus_gear_, &track_gear_};
+  const GearText* const gears[kPages] = {&daily_gear_, &two_.gear, &sport_gear_, &plus_gear_, &track_gear_, &gt_.gear};
   moving_ = gears[page]->moving(now_ms) ||
-            (page == kDailyTwo && (two_.speed_dial.moving() || two_.rpm_dial.moving()));
+            (page == kDailyTwo && (two_.speed_dial.moving() || two_.rpm_dial.moving())) ||
+            (page == kGt && (gt_.speed_ring.moving() || gt_.rpm_ring.moving()));
   present(window);
   return true;
 }

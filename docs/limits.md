@@ -16,7 +16,7 @@ warnings come first. "Our choice" means that no source was found.
 | Tyre target | 38 psi (2.6 bar) cold, all four | Toyota, Supra owner's manual (from Jul. '21 production), 3.0 models, 255/35 and 275/35 ZR 19 [2]. The door label counts |
 | Tyre, red | 25% below the target | FMVSS 138: when a car's own warning must come on [3] |
 | Tyre, yellow | 10% below, or 25% above | Our choice; warm tyres read higher than cold |
-| Tyre temperature | no zones | No figure found for the air inside a tyre |
+| Tyre temperature, GT screen | blue at 5, green at 65, yellow at 85, red from 104 °C (41, 149, 185, 219 °F), mixed in between | Blue: Michelin warns against using summer tyres below 40 °F [21]. Red: the top of the 160-220 °F Michelin calls the sweet spot of its Pilot Sport Cup [21]. Green: the middle between its best grip on a track, 180 °F [22], and 120 °F on the road, our guess; no figure found for the Pilot Super Sport or 4S. All are the tread's; the car measures the air inside, which is cooler |
 | Shift light | 6500 rpm | The end of the engine's peak power, 5800-6500 rpm, Toyota [4]. A setting |
 | Redline | 7000 rpm | A press drive of the 2021 car [5]. A setting |
 | Boost, gauge range | 20, 25, 30 or 40 psi by the tune setting | A range, not a limit. A JB4 guide: about 10-16 psi on a stock 2021+ Supra [6]; tuner pages: about 20 (stage 1) and 22-24 (stage 2) |
@@ -67,6 +67,13 @@ shift light is set to steady) from 2 degrees of that estimate, our choice: the
 front pair when the car runs wide, the rear pair when its tail comes round. It
 cannot tell one tire of a pair from the other.
 
+The GT screen calls a wheel slipping when it spins 8% faster than the other on
+its side, and locked when it is 8% slower than the fastest under braking of
+more than 0.3 g: our choice. ABS and traction control tell no application when
+they work, so their lamps show what the wheels do, ten times a second at best.
+Its brake bar is not the pedal but how hard the car slows with the foot off the
+accelerator, full at 1.1 g.
+
 xDrive split: the transfer case's own front axle torque (`22 4003`, seen on an
 F36 [20]) against the engine's torque times rpm over wheel speed, for a tire of
 0.33 m radius; marked EST. In that owner's log it gives about 41% in steady
@@ -96,3 +103,5 @@ whether xDrive is switched off. The app only reads it.
 18. https://www.ultimatespecs.com/de/car-specs/BMW/110771/BMW-G01-X3-M40i.html
 19. https://paultan.org/research/mini/hatch/f56/cooper-2018/
 20. https://github.com/NBTFoundry/nf-gauges/issues/4
+21. Michelin, Care and Feeding (track tyres): https://www.tirerack.com/images/pdf/Michelin_Care_and_Feeding.pdf
+22. Michelin Tire Technology, Porsche Club of America, 2018: https://www.pca.org/sites/default/files/Michelin-Tire-Technology-Steve-Calder-TTW-2018.pdf

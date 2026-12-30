@@ -21,14 +21,14 @@ show,controller,runner
 status,live-settings,car-data,gamepad,diag,touch
 # The iDrive car data src/readings.cpp and src/route.cpp read, nothing else.
 --bridge-cds
-engine.RPMSpeed,engine.temperature,driving.speedActual,sensors.fuel,sensors.temperatureExterior,driving.gear,driving.acceleration,driving.steeringWheel,engine.torque,engine.info,navigation.infoToFinalDestination,vehicle.time
+engine.RPMSpeed,engine.temperature,driving.speedActual,sensors.fuel,driving.gear,driving.acceleration,driving.steeringWheel,navigation.infoToFinalDestination,vehicle.time,controls.turnSignal,controls.lights,driving.DSCActive,driving.parkingBrake
 # What src/control_units.cpp asks: reads of the engine (12), the gearbox (18),
 # xDrive's transfer case (19) and the stability control (29). No other kind of request is allowed.
 --bridge-diag
 12:read,18:read,19:read,29:read
 # Settings: key|Label|default|choices, at most 12.
 --setting
-screen|Opening screen|daily|daily,daily2,sport,sportplus,track
+screen|Opening screen|daily|daily,daily2,sport,sportplus,track,gt
 --setting
 speed|Speed in|mph|mph,kmh
 --setting
@@ -55,9 +55,11 @@ debug_log|Debug log|off|off,on
 --property
 Licence|MPL-2.0
 --text
-Five screens for a GR Supra, and for BMWs with the same iDrive: two everyday, sport, sport+, track.
+Supra and BMW gauges: boost, shift lights, temps, tires.
 --text
-Speed, RPM with a shift light, boost, torque, power, temperatures, tires, distance left of iDrive's route.
+Six screens for a GR Supra and BMWs with its iDrive: two everyday, sport, sport+, track, GT.
+--text
+Speed, RPM, torque, power, g and iDrive's route too. Hide the screens you do not use.
 --text
 Reads iDrive's car data and asks the engine, gearbox, xDrive and stability computers for values.
 --text

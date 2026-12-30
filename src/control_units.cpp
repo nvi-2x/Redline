@@ -42,6 +42,12 @@ const Ask kAsks[kJobs] = {
     {"transfer case", 0x19, 0x22, 0xF150, 5000, 0},
     {"front axle torque", 0x19, 0x22, 0x4003, 200, 1000},
     {"xDrive state", 0x29, 0x22, 0xDBE1, 5000, 15000},
+    // SAE J1979's: the pedal's travel; its sensor, which does not begin at 0.
+    {"accelerator (5A)", 0x12, 0x01, 0x5A, 100, 1000},
+    {"accelerator (49)", 0x12, 0x01, 0x49, 100, 1000},
+    {"shift program (4423)", 0x18, 0x22, 0x4423, 500, 3000},  // an 8HP's, as nf-gauges found on an F36
+    {"gear lever (DA27)", 0x18, 0x22, 0xDA27, 500, 3000},
+    {"outside air", 0x12, 0x01, 0x46, 10000, 120000},
     // A sensor speaks seldom, and sleeps when the car stands.
     {"tyre FL", 0x29, 0x22, 0xDC98, 5000, 600000},
     {"tyre FR", 0x29, 0x22, 0xDC99, 5000, 600000},
@@ -139,6 +145,22 @@ int job_decode(int job, const uint8_t* answer, size_t size, float out[4]) {
     case kJobXdriveOn:
       out[0] = d[0];
       return n == 1 && d[0] <= 1 ? 1 : 0;
+    case kJobPedal:
+    case kJobPedalSensor:
+      if (n != 1) return 0;
+      out[0] = static_cast<float>(d[0]) * 100.0f / 255.0f;
+      return 1;
+    case kJobLever:
+      if (n != 6) return 0;  // another gearbox's layout
+      out[0] = static_cast<float>(big16(d + 2));
+      return out[0] <= 7 ? 1 : 0;
+    case kJobProgram:
+      if (n != 2) return 0;
+      out[0] = static_cast<float>(big16(d));
+      return out[0] <= 15 ? 1 : 0;
+    case kJobOutside:
+      out[0] = static_cast<float>(d[0]) - 40.0f;
+      return n == 1 && d[0] > 0 && d[0] < 255 ? 1 : 0;
     case kJobGearboxOld: {
       if (n != 2) return 0;  // another gearbox's layout
       const int raw = static_cast<int>(big16(d));
@@ -165,7 +187,7 @@ int job_decode(int job, const uint8_t* answer, size_t size, float out[4]) {
 }
 
 ControlUnits::ControlUnits()
-    : started_(false), stop_(false), wheels_(false), torque_(false), transfer_(false), diesel_(false), transfer_case_(false), outside_air_(0), torque_reference_(0), silent_(0) {
+    : started_(false), stop_(false), wheels_(false), pedal_(false), transfer_(false), diesel_(false), transfer_case_(false), outside_air_(0), torque_reference_(0), program_(-1), pedal_low_(100), pedal_high_(75), silent_(0) {
   pthread_mutex_init(&mutex_, NULL);
   memset(values_, 0, sizeof(values_));
   memset(next_ms_, 0, sizeof(next_ms_));
@@ -207,7 +229,7 @@ void ControlUnits::run() {
     int job = -1;
     for (int i = 0; i < kJobs; ++i) {
       if (next_ms_[i] > now || (i == kJobWheels && !wheels_)) continue;
-      if ((i == kJobTorque || i == kJobTorqueReference) && !torque_) continue;
+      if ((i == kJobPedal || i == kJobPedalSensor || i == kJobProgram || i == kJobLever) && !pedal_) continue;
       if ((i == kJobFrontTorque || i == kJobXdriveOn) && !(wheels_ && transfer_case_)) continue;
       if (i == kJobFuelType || i == kJobTransferCase) {
         // Only while the computers answer, a few times, until one tells.
@@ -277,6 +299,10 @@ void ControlUnits::store(int job, const float* values, int count, uint64_t now_m
     transfer_case_ = true;
     return;
   }
+  if (job == kJobProgram) {
+    program_ = static_cast<int>(values[0]);
+    return;
+  }
   if (job == kJobTorqueReference) {
     torque_reference_ = values[0];
     return;
@@ -287,6 +313,9 @@ void ControlUnits::store(int job, const float* values, int count, uint64_t now_m
               : job == kJobWheels                             ? kWheel
               : job == kJobFrontTorque                        ? kFrontTorque
               : job == kJobXdriveOn                           ? kXdriveOn
+              : job == kJobPedal || job == kJobPedalSensor    ? kPedal
+              : job == kJobLever                              ? kLever
+              : job == kJobOutside                            ? kOutside
                                                               : kBoost;
   int step = 1;
   float shown[4];
@@ -300,6 +329,23 @@ void ControlUnits::store(int job, const float* values, int count, uint64_t now_m
     if (torque_reference_ <= 0) return;
     first = kTorque;
     shown[0] *= torque_reference_ / 100.0f;
+  } else if (job == kJobLever) {
+    // 0 and 3: D; 4 to 6: the gate to its left, sport and manual alike, which
+    // the program tells apart; 7: M.
+    const int lever = static_cast<int>(shown[0]);
+    const bool sport = program_ == 2 || program_ == 3, manual = program_ == 0 || program_ == 8;
+    if (program_ < 0) return;
+    const int mode = lever == 0 || lever == 3 ? kLeverDrive : lever == 7 ? kLeverManual : lever < 4 ? 0
+                     : sport ? kLeverSport : manual ? kLeverManual : 0;
+    if (!mode) return;
+    shown[0] = static_cast<float>(mode);
+  } else if (job == kJobPedal) {
+    next_ms_[kJobPedalSensor] = now_ms + kRefusedMs;
+  } else if (job == kJobPedalSensor) {
+    // From the least it gave (the foot off) to the most, at least 75%.
+    if (shown[0] < pedal_low_) pedal_low_ = shown[0];
+    if (shown[0] > pedal_high_) pedal_high_ = shown[0];
+    shown[0] = pedal_high_ > pedal_low_ ? (shown[0] - pedal_low_) / (pedal_high_ - pedal_low_) * 100 : 0;
   } else if (job == kJobGearbox) {
     next_ms_[kJobGearboxOld] = now_ms + kRefusedMs;
   } else if (job >= kJobTyre) {
@@ -324,9 +370,12 @@ int ControlUnits::read(uint64_t now_ms, Readings* out) {
     out->at[i].value = out->at[i].ok ? values_[i].value : 0;
     if (out->at[i].ok) ++count;
   }
-  if (!out->at[kTorque].ok && values_[kTorque].until_ms > now_ms) {
-    out->at[kTorque].ok = true;
-    out->at[kTorque].value = values_[kTorque].value;
+  static const int kBoth[] = {kTorque, kOutside};  // among iDrive's channels
+  for (int i = 0; i < 2; ++i) {
+    const int channel = kBoth[i];
+    if (out->at[channel].ok || values_[channel].until_ms <= now_ms) continue;
+    out->at[channel].ok = true;
+    out->at[channel].value = values_[channel].value;
     ++count;
   }
   pthread_mutex_unlock(&mutex_);

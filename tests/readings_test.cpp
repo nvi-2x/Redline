@@ -6,6 +6,7 @@
 #include "car.hpp"
 #include "center.hpp"
 #include "guidance.hpp"
+#include "menu_state.hpp"
 #include "route.hpp"
 #include "control_units.hpp"
 #include "options.hpp"
@@ -397,8 +398,8 @@ int main() {
     check(mini.across && mini.front && !mini.rear && m5.front && m5.rear, "front-driven, and always all four");
     check(look_of(model_of("F30"), kDriveAll, false, 0).front && !look_of(model_of("F30"), kDriveRear, true, 0).front,
           "the driver's choice first");
-    check(cylinders_of("{\"info\":{\"numberOfGears\":8,\"numberOfCylinders\":6,\"fuelType\":1}}") == 6 &&
-              cylinders_of("{\"info\":{\"numberOfCylinders\":255}}") == 0 && cylinders_of("") == 0, "cylinders");
+    check(usual_cylinders(model_of("J29-NBTEvo-0319")) == 6 && usual_cylinders(model_of("F90")) == 8 &&
+              usual_cylinders(model_of("F56")) == 3 && usual_cylinders(model_of("Z99")) == 4, "cylinders");
     // Every car on the settings page is a known one, and fits its row.
     char value[Options::kValueMax + 1] = "auto", next[Options::kValueMax + 1];
     int cars = 0;
@@ -520,6 +521,91 @@ int main() {
   }
 
   {
+    Options options;
+    check(options.shown_count() == kScreens && options.opening() == 0, "all screens at first");
+    check(Options::screens_named() == kScreens, "every screen has its name in the checklist");
+    check(options.toggle(0) && options.toggle(3) && options.toggle(5) && options.shown_count() == 3 && !options.shown(0), "three hidden");
+    check(options.opening() == 1, "a hidden opening screen: the next one");
+    check(options.next_shown(1, 1) == 2 && options.next_shown(2, 1) == 4 && options.next_shown(4, 1) == 1 &&
+              options.next_shown(1, -1) == 4, "the knob passes the hidden ones");
+    char value[Options::kValueMax + 1];
+    options.step_opening("sport", 1, value);
+    check(!strcmp(value, "track"), "no hidden opening screen to choose");
+    options.step_opening("track", 1, value);
+    check(!strcmp(value, "track"), "the end");
+    char text[Options::kFileMax];
+    options.write(text, sizeof(text));
+    Options again;
+    again.parse(text);
+    check(!again.shown(0) && again.shown(1) && !again.shown(3), "kept");
+    check(again.toggle(1) && again.toggle(2) && !again.toggle(4) && again.shown(4), "the last one stays");
+    check(again.next_shown(4, 1) == 4 && again.next_shown(4, -1) == 4, "alone");
+    again.parse("SUPRADASH1\nhidden 63 0\n");
+    check(again.shown_count() == 1, "a file that hides all is not taken");
+    check(again.toggle(0) && again.opening() == 0, "back again");
+
+    using namespace nbt::ui;
+    Options mine;
+    MenuState menu;
+    menu.open();
+    (void)menu.move(kNavPrev, &mine);
+    check(!strcmp(menu.value(menu.focus(), mine), "6 of 6") || kScreens != 6, "the row above the first setting");
+    check(menu.move(kNavSelect, &mine) == MenuState::kNothing && menu.listing(), "the checklist");
+    check(menu.move(kNavSelect, &mine) == MenuState::kChanged && !mine.shown(0), "a push hides");
+    check(menu.move(kNavSelect, &mine) == MenuState::kChanged && mine.shown(0), "and shows");
+    (void)menu.move(kNavBack, &mine);
+    check(menu.is_open() && !menu.listing(), "BACK: the settings");
+  }
+
+  {
+    // Grip: a wheel that spins, one that locks, and a bend, which is neither.
+    Readings r;
+    memset(&r, 0, sizeof(r));
+    Grip grip;
+    check(!grip_of(r, &grip) && !grip.any_spin, "no speeds, no grip lost");
+    for (int i = 0; i < 4; ++i) r.at[kWheel + i].ok = true, r.at[kWheel + i].value = i & 1 ? 103.0f : 97.0f;
+    check(grip_of(r, &grip) && !grip.any_spin && !grip.any_lock, "a bend");
+    r.at[kWheel + 3].value = 118;
+    check(grip_of(r, &grip) && grip.spins[3] && !grip.spins[1] && !grip.any_lock, "one spins");
+    r.at[kWheel + 3].value = 103;
+    r.at[kWheel].value = r.at[kWheel + 2].value = 80;
+    r.at[kLongitudinal].ok = true;
+    r.at[kLongitudinal].value = -9;
+    check(grip_of(r, &grip) && grip.locks[0] && grip.locks[2] && !grip.locks[1] && !grip.any_spin, "a whole side locks");
+    r.at[kLongitudinal].value = -1;
+    check(grip_of(r, &grip) && !grip.any_lock, "not without braking");
+
+    check(tyre_heat_color(-10) == 0x3b9dff && tyre_heat_color(65) == 0x3ddc84 && tyre_heat_color(150) == 0xff453a, "a tyre's colours");
+    check((tyre_heat_color(35) & 0xff) > (tyre_heat_color(55) & 0xff), "they change without steps");
+
+    Lamps lamps = {false, false, Lamps::kLightsUnknown, Lamps::kTractionUnknown, false, {1, 0, 1, 2, 1}};
+    lamps_of(2, &lamps);
+    check(lamps.left && !lamps.right && lamps.lights == Lamps::kLightsLow && lamps.traction == Lamps::kTractionOn && !lamps.parked, "lamps");
+    lamps.raw[0] = 3, lamps.raw[1] = 1, lamps.raw[3] = 0, lamps.raw[4] = 2;
+    lamps_of(2, &lamps);
+    check(lamps.left && lamps.right && lamps.lights == Lamps::kLightsHigh && lamps.traction == Lamps::kTractionOff && lamps.parked, "changed");
+    for (int i = 0; i < Lamps::kRaw; ++i) lamps.raw[i] = -1;
+    lamps_of(-1, &lamps);
+    check(!lamps.left && !lamps.parked && lamps.lights == Lamps::kLightsUnknown && lamps.traction == Lamps::kTractionUnknown, "no lamps");
+
+    float value[4];
+    const uint8_t pedal[] = {0x41, 0x5A, 0xFF}, lever[] = {0x62, 0xDA, 0x27, 0x00, 0x04, 0x00, 0x06, 0x00, 0x00},
+                  short_lever[] = {0x62, 0xDA, 0x27, 0x00, 0x06}, air[] = {0x41, 0x46, 0x3C}, none[] = {0x41, 0x46, 0xFF};
+    check(job_decode(kJobPedal, pedal, sizeof(pedal), value) == 1 && close_to(value[0], 100), "the accelerator");
+    check(job_decode(kJobLever, lever, sizeof(lever), value) == 1 && value[0] == 6, "an F36's lever in M");
+    check(!job_decode(kJobLever, short_lever, sizeof(short_lever), value), "another gearbox's");
+    check(job_decode(kJobOutside, air, sizeof(air), value) == 1 && value[0] == 20, "outside");
+    check(!job_decode(kJobOutside, none, sizeof(none), value), "none outside");
+
+    Options options;
+    const nbt::ui::NavEvent down = {nbt::ui::kNavDown, 0, 0}, turn = {nbt::ui::kNavNext, 0, 0}, right = {nbt::ui::kNavTap, 700, 300},
+                            left = {nbt::ui::kNavTap, 500, 300}, dial = {nbt::ui::kNavTap, 100, 300};
+    check(gt_view(options) == kGtTires && !gt_move(turn, &options) && !gt_move(dial, &options), "the GT screen's middle");
+    check(gt_move(down, &options) && gt_view(options) == kGtWheels && gt_move(right, &options) && gt_view(options) == kGtHeat, "one on");
+    check(gt_move(left, &options) && gt_move(left, &options) && gt_move(left, &options) && gt_view(options) == kGtRoute, "round to the last");
+  }
+
+  {
     nbt::app::Settings theirs;
     theirs.set("redline", "7250");
     Options options;
@@ -557,6 +643,21 @@ int main() {
       options.set(static_cast<Option>(i), next);
     }
     check(options.write(text, sizeof(text)) > 0, "all of them written");
+  }
+
+  {
+    Reading rpm = {true, 4499};
+    check(shift_steps(rpm, 6500) == 0, "no shift lights at low revs");
+    rpm.value = 4500;
+    check(shift_steps(rpm, 6500) == 1, "the first");
+    rpm.value = 5500;
+    check(shift_steps(rpm, 6500) == 6, "half way");
+    rpm.value = 6499;
+    check(shift_steps(rpm, 6500) == kShiftSteps, "all of them just before");
+    rpm.value = 6500;
+    check(shift_steps(rpm, 6500) == kShiftNow, "the flash");
+    rpm.ok = false;
+    check(shift_steps(rpm, 6500) == 0, "no revs, no lights");
   }
 
   for (uint64_t ms = 0; ms < 130000; ms += 50) {

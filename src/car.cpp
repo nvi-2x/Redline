@@ -122,6 +122,15 @@ bool operator==(const CarLook& a, const CarLook& b) {
          a.cylinders == b.cylinders;
 }
 
+/* iDrive's own number is not asked for: its list of names is full. */
+int usual_cylinders(const Model& model) {
+  for (size_t i = 0; i < sizeof(kEngines) / sizeof(kEngines[0]); ++i)
+    if (!strcmp(kEngines[i].code, model.code)) return kEngines[i].cylinders;
+  for (size_t i = 0; i < sizeof(kChoices) / sizeof(kChoices[0]); ++i)
+    if (!strcmp(kChoices[i].code, model.code)) return kChoices[i].cylinders;
+  return 4;
+}
+
 CarLook look_of(const Model& model, DriveChoice choice, bool transfer_case, int cylinders) {
   CarLook look;
   look.body = model.body;
@@ -130,7 +139,7 @@ CarLook look_of(const Model& model, DriveChoice choice, bool transfer_case, int 
   look.front = all || look.across;
   look.rear = all || !look.across;
   if (choice == kDriveRear) look.front = false, look.rear = true;
-  look.cylinders = cylinders ? cylinders : model.body == kBodySupra ? 6 : 4;
+  look.cylinders = cylinders ? cylinders : usual_cylinders(model);
   return look;
 }
 
@@ -140,13 +149,6 @@ Engine engine_of(const Model& model, int cylinders, bool diesel) {
   size_t i = 0;
   while (i + 1 < sizeof(kUsual) / sizeof(kUsual[0]) && kUsual[i].cylinders < cylinders) ++i;
   return diesel ? kUsual[i].diesel : kUsual[i].petrol;
-}
-
-int cylinders_of(const char* text) {
-  double number;
-  if (!json_number(text, "numberOfCylinders", &number)) return 0;
-  const int n = static_cast<int>(number);
-  return n == 3 || n == 4 || n == 6 || n == 8 || n == 12 ? n : 0;
 }
 
 const char* body_name(Body body) {

@@ -12,7 +12,8 @@ OUT = pathlib.Path(__file__).resolve().parent.parent / "release/icon.png"
 SCALE = 4  # drawn larger, then reduced: smooth edges
 SIZE = 256 * SCALE
 RED, WHITE = (255, 69, 58), (245, 248, 252)
-TOP, BOTTOM = (30, 39, 52), (9, 12, 17)
+TOP, BOTTOM = (66, 84, 110), (20, 27, 38)  # lighter than the lists it stands in
+RIM = (150, 168, 194)
 CX, CY = 128, 138
 
 
@@ -56,5 +57,6 @@ for part, glow in ((dial, 0.25), (needle, 0.5)):
     icon.alpha_composite(layer)
 mask = Image.new("L", (SIZE, SIZE), 0)
 ImageDraw.Draw(mask).rounded_rectangle((0, 0, SIZE - 1, SIZE - 1), 56 * SCALE, fill=255)
+ImageDraw.Draw(icon).rounded_rectangle((0, 0, SIZE - 1, SIZE - 1), 56 * SCALE, outline=RIM, width=4 * SCALE)
 icon.putalpha(mask)
 icon.resize((256, 256), Image.LANCZOS).save(OUT, optimize=True)
