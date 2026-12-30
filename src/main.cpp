@@ -44,12 +44,13 @@ struct Found {
   const supra::Model* model;  // by its model code
   bool transfer_case, diesel;
   bool named;                 // the car has a model code
+  int cylinders;              // iDrive's number, 0 until it tells it
 };
 
 /* The model in force: the driver's choice over the one found. */
 const supra::Model& model_now(const supra::Options& options, const Found& found) {
   const supra::Choice* const choice = supra::choice_of(options.get(supra::kCarIs));
-  return choice ? supra::model_of(choice->code) : *found.model;
+  return choice ? supra::variant_of(supra::model_of(choice->code), choice->cylinders) : *found.model;
 }
 
 Config read_config(supra::Options& options, const Found& found) {
@@ -58,7 +59,7 @@ Config read_config(supra::Options& options, const Found& found) {
   // Another car than this one, chosen to see it: with its own engine, and
   // nothing of what this one's computers told.
   const supra::Choice* const choice = supra::choice_of(options.get(supra::kCarIs));
-  const bool other = choice && found.named && &model != found.model;
+  const bool other = choice && found.named && strcmp(model.code, found.model->code) != 0;
   const bool diesel = found.diesel && !other;
   const int cylinders = choice ? choice->cylinders : 0;
   options.car_standard(supra::kShiftRpm, diesel ? supra::kDieselShift : model.shift);
@@ -80,13 +81,18 @@ Config read_config(supra::Options& options, const Found& found) {
   config.look.shift = number(options.get(supra::kShiftRpm), 3000, 7900, 6500);
   config.look.redline = number(options.get(supra::kRedline), 3000, 7900, 7000);
   config.look.strobe = strcmp(options.get(supra::kShiftLight), "steady") != 0;
-  config.look.tyre_bar =
-      static_cast<float>(number(options.get(supra::kTirePsi), 20, 60, 38)) * supra::kBarPerPsi;
+  const int psi = number(options.get(supra::kTirePsi), 20, 60, 38);
+  config.look.tyre_bar = static_cast<float>(psi) * supra::kBarPerPsi;
+  config.look.tyre_rear_bar = static_cast<float>(psi + supra::rear_psi_more(model)) * supra::kBarPerPsi;
+  config.look.car_targets = supra::has_tyre_targets(model) && !options.chosen(supra::kTirePsi);
+  config.look.drive_modes = supra::has_drive_modes(model);
   const char* tune = options.get(supra::kTune);
   config.look.tune = !strcmp(tune, "stage1")      ? supra::kStage1
                      : !strcmp(tune, "stage2")    ? supra::kStage2
+                     : !strcmp(tune, "stage3")    ? supra::kStage3
                      : !strcmp(tune, "big_turbo") ? supra::kBigTurbo
                                                   : supra::kStock;
+  config.look.peak_hp = number(options.get(supra::kPeakPower), 100, 2000, 0);
   config.look.boost_alert =
       static_cast<float>(number(options.get(supra::kBoostAlert), 10, 60, 0)) * supra::kBarPerPsi * 100.0f;
   config.look.center = supra::CenterState::view(options);
@@ -98,8 +104,8 @@ Config read_config(supra::Options& options, const Found& found) {
 
 /* The simulated lap is this car's. */
 supra::DemoCar demo_car(const supra::Look& look) {
-  const supra::DemoCar car = {look.engine,   look.tune,     look.redline,    look.wheelbase, look.steering, look.tank,
-                              look.tyre_bar, look.car.across, look.car.front, look.car.rear};
+  const supra::DemoCar car = {look.engine,   look.tune,     look.peak_hp, look.redline,    look.wheelbase, look.steering, look.tank,
+                              look.tyre_bar, look.tyre_rear_bar, look.car.across, look.car.front, look.car.rear};
   return car;
 }
 
@@ -108,7 +114,7 @@ supra::DemoCar demo_car(const supra::Look& look) {
 bool other_lap(const Config& a, const Config& b) {
   if (a.demo != b.demo || a.look.tune != b.look.tune) return true;
   return b.demo && (!(a.look.car == b.look.car) || a.look.engine.nm != b.look.engine.nm ||
-                    a.look.engine.kw != b.look.engine.kw || a.look.redline != b.look.redline);
+                    a.look.engine.kw != b.look.engine.kw || a.look.peak_hp != b.look.peak_hp || a.look.redline != b.look.redline);
 }
 
 /* Says once in the log which readings this car gives, never their values. */
@@ -144,8 +150,7 @@ class LampReader {
     for (int i = 0; i < supra::Lamps::kRaw; ++i) last_[i] = -1;
   }
   void read(const nbt::app::CarData& car, supra::Lamps* out) {
-    static const char* const kNames[supra::Lamps::kRaw] = {"turn signal", "high beam", "parking light", "traction control",
-                                                               "parking brake"};
+    static const char* const kNames[supra::Lamps::kRaw] = {"turn signal", "high beam", "parking light", "traction control"};
     supra::read_lamps(car, out);
     if (first_dsc_ < 0) first_dsc_ = out->raw[3];
     supra::lamps_of(first_dsc_, out);
@@ -176,8 +181,8 @@ int main(int argc, char** argv) {
   // CarPlay's configuration names the model; NBT_CARPLAY_INI: a test's.
   nbt::app::CarProfile profile;
   const bool named = nbt::app::read_car_profile(&profile, getenv("NBT_CARPLAY_INI"));
-  Found found = {&supra::model_of(profile.model), false, false, named && profile.model[0]};
-  options.car_found(found.named ? found.model->code : "");
+  Found found = {&supra::model_of(profile.model), false, false, named && profile.model[0], 0};
+  options.car_found(found.named ? supra::model_name(*found.model) : "");
   Config config = read_config(options, found);
   nbt::app::log_info("car: %s, drawn as %s", !named ? "no profile" : profile.model[0] ? profile.model : "no model",
                      supra::body_name(config.look.car.body));
@@ -221,6 +226,7 @@ int main(int argc, char** argv) {
   if (lifecycle.is_user_mode() && !config.demo)
     nbt::app::log_info("turns: %s", guidance->start() ? "granted" : "not granted");
   bool turned = false;
+  int drive_mode = 0, mode_lines = 0;
   nbt::app::log_stage("running");
 
   /* 4. The loop: input, readings, the heartbeat with the status line and the
@@ -293,6 +299,23 @@ int main(int argc, char** argv) {
       computers.want_pedal(page == supra::kGt);
       given = have_car ? supra::read_car(car, &readings) : 0;
       if (have_car) lamps.read(car, &readings.lamps);
+      if (have_car && !found.cylinders && (found.cylinders = supra::read_cylinders(car)) > 0) {
+        nbt::app::log_info("engine: %d cylinders", found.cylinders);
+        const supra::Model& variant = supra::variant_of(*found.model, found.cylinders);
+        if (found.named && &variant != found.model) {
+          found.model = &variant;
+          options.car_found(supra::model_name(variant));
+          nbt::app::log_info("car: %s", supra::model_name(variant));
+          learnt = true;
+        }
+      }
+      // Its numbers are not documented: a new one is worth knowing.
+      const supra::Reading& mode = readings.at[supra::kDriveMode];
+      if (mode.ok && static_cast<int>(mode.value) != drive_mode && mode_lines < 30) {
+        drive_mode = static_cast<int>(mode.value);
+        ++mode_lines;
+        nbt::app::log_info("drive mode: %d", drive_mode);
+      }
       if (have_car && (page == supra::kDailyTwo || page == supra::kGt))
         route.read(car, readings.at[supra::kSpeed].ok ? readings.at[supra::kSpeed].value : -1, now, &readings.route);
       if (guidance->started()) {
@@ -303,7 +326,7 @@ int main(int argc, char** argv) {
         }
       }
       const char kind = (found.named ? *found.model : model_now(options, found)).drive;
-      computers.want_transfer_case(kind == 'x' || kind == 'f');
+      computers.want_transfer_case(kind != 'r');
       if (computers.transfer_case() && !found.transfer_case) {
         nbt::app::log_info("car: xDrive");
         found.transfer_case = learnt = true;

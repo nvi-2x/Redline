@@ -33,7 +33,8 @@ enum Job {
   kJobTorque,
   kJobFuelType,      // once: a diesel?
   kJobTransferCase,  // once: xDrive?
-  kJobFrontTorque,   // what xDrive sends forward, and whether it is on
+  kJobFrontTorque,   // what xDrive sends forward (two ways), and whether it is on
+  kJobFrontTorqueG,
   kJobXdriveOn,
   kJobPedal,  // the accelerator: two ways
   kJobPedalSensor,
@@ -49,7 +50,8 @@ size_t job_request(int job, uint8_t* ecu, uint8_t uds[3]);
 
 /* The values in the whole `answer` to `job`: up to four, metric (pressures of
  * the manifold and the air in kPa absolute; the torque in %, its reference in
- * Nm; a tyre: bar, degrees). How many;
+ * Nm; a tyre: bar, degrees and, where the car tells it, the bar it should
+ * have). How many;
  * 0 when the answer is a refusal, another one's or holds no value. */
 int job_decode(int job, const uint8_t* answer, size_t size, float out[4]);
 

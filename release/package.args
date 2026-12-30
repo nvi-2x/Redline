@@ -21,7 +21,7 @@ show,controller,runner
 status,live-settings,car-data,gamepad,diag,touch
 # The iDrive car data src/readings.cpp and src/route.cpp read, nothing else.
 --bridge-cds
-engine.RPMSpeed,engine.temperature,driving.speedActual,sensors.fuel,driving.gear,driving.acceleration,driving.steeringWheel,navigation.infoToFinalDestination,vehicle.time,controls.turnSignal,controls.lights,driving.DSCActive,driving.parkingBrake
+engine.RPMSpeed,engine.temperature,driving.speedActual,sensors.fuel,driving.gear,driving.acceleration,driving.steeringWheel,navigation.infoToFinalDestination,vehicle.time,controls.turnSignal,controls.lights,driving.DSCActive,driving.mode35up,engine.info
 # What src/control_units.cpp asks: reads of the engine (12), the gearbox (18),
 # xDrive's transfer case (19) and the stability control (29). No other kind of request is allowed.
 --bridge-diag
@@ -44,7 +44,7 @@ shift_light|Shift light|strobe|strobe,steady
 --setting
 tire_psi|Tire target (cold psi)|38|32,34,36,38,40,42
 --setting
-tune|Tune (gauge range)|stock|stock,stage1,stage2,big_turbo
+tune|Tune profile|stock|stock,stage1,stage2,stage3,big_turbo
 --setting
 boost_alert|Boost alert (psi)|off|off,18,21,24,27,30
 --setting

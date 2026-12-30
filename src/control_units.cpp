@@ -17,7 +17,8 @@ namespace {
  * DA12. 6000 is said to be the later gearbox's (Custom-ID6-Apps), not proven.
  * The others were read on other cars of BMW's, never yet on a Supra:
  * the wheels and the gearbox as NBTFoundry/nf-gauges has them (an F36, a
- * G31), the tyres as seblj06/idrive-circuit found them (an F87). */
+ * G31), the tyres as seblj06/idrive-circuit found them (an F87); the tyres and
+ * the front axle's torque of the G30 as OBDb has them (docs/limits.md). */
 struct Ask {
   const char* name;
   uint8_t ecu, service;
@@ -41,6 +42,7 @@ const Ask kAsks[kJobs] = {
     {"fuel type", 0x12, 0x01, 0x51, 5000, 0},
     {"transfer case", 0x19, 0x22, 0xF150, 5000, 0},
     {"front axle torque", 0x19, 0x22, 0x4003, 200, 1000},
+    {"front axle torque (DB32)", 0x19, 0x22, 0xDB32, 200, 1000},  // a G30's
     {"xDrive state", 0x29, 0x22, 0xDBE1, 5000, 15000},
     // SAE J1979's: the pedal's travel; its sensor, which does not begin at 0.
     {"accelerator (5A)", 0x12, 0x01, 0x5A, 100, 1000},
@@ -142,6 +144,10 @@ int job_decode(int job, const uint8_t* answer, size_t size, float out[4]) {
       if (n != 3 || d[2] != 2) return 0;
       out[0] = static_cast<float>(big16(d)) - 2500.0f;
       return 1;
+    case kJobFrontTorqueG:  // a quarter Nm, signed; 2 for a valid signal; the target; the clutch's state
+      if (n != 8 || big16(d + 2) != 2) return 0;
+      out[0] = static_cast<float>(static_cast<int16_t>(big16(d))) / 4.0f;
+      return 1;
     case kJobXdriveOn:
       out[0] = d[0];
       return n == 1 && d[0] <= 1 ? 1 : 0;
@@ -175,7 +181,17 @@ int job_decode(int job, const uint8_t* answer, size_t size, float out[4]) {
         out[i] = static_cast<float>(raw) / 100.0f;
       }
       return 4;
-    default: {  // a tyre: at 5 its pressure in mbar, low byte first, at 7 its degrees
+    default: {  // a tyre: at 5 its pressure in mbar, at 7 its degrees
+      if (n == 24) {
+        // The G series' record: high byte first, Fahrenheit, at 8 the pressure it should have.
+        const unsigned mbar = big16(d + 5), target = big16(d + 8);
+        if (mbar < 300 || mbar > 6000 || d[7] == 255) return 0;  // asleep
+        out[0] = static_cast<float>(mbar) / 1000.0f;
+        out[1] = (static_cast<float>(d[7]) - 32.0f) / 1.8f;
+        out[2] = static_cast<float>(target) / 1000.0f;
+        return target >= 1000 && target <= 5000 ? 3 : 2;
+      }
+      // The F series' longer one: low byte first, Celsius.
       if (n < 16) return 0;
       const unsigned mbar = static_cast<unsigned>(d[5]) | static_cast<unsigned>(d[6]) << 8;
       if (mbar < 300 || mbar > 6000 || d[7] >= 127) return 0;  // 6300 and 127: asleep
@@ -230,7 +246,7 @@ void ControlUnits::run() {
     for (int i = 0; i < kJobs; ++i) {
       if (next_ms_[i] > now || (i == kJobWheels && !wheels_)) continue;
       if ((i == kJobPedal || i == kJobPedalSensor || i == kJobProgram || i == kJobLever) && !pedal_) continue;
-      if ((i == kJobFrontTorque || i == kJobXdriveOn) && !(wheels_ && transfer_case_)) continue;
+      if ((i == kJobFrontTorque || i == kJobFrontTorqueG || i == kJobXdriveOn) && !(wheels_ && transfer_case_)) continue;
       if (i == kJobFuelType || i == kJobTransferCase) {
         // Only while the computers answer, a few times, until one tells.
         if (silent_ || !(answered_[kJobIntake] || answered_[kJobPressureBmw] || answered_[kJobTorque])) continue;
@@ -311,7 +327,7 @@ void ControlUnits::store(int job, const float* values, int count, uint64_t now_m
               : job == kJobCharge                             ? kCharge
               : job == kJobGearbox || job == kJobGearboxOld ? kGearbox
               : job == kJobWheels                             ? kWheel
-              : job == kJobFrontTorque                        ? kFrontTorque
+              : job == kJobFrontTorque || job == kJobFrontTorqueG ? kFrontTorque
               : job == kJobXdriveOn                           ? kXdriveOn
               : job == kJobPedal || job == kJobPedalSensor    ? kPedal
               : job == kJobLever                              ? kLever
@@ -339,6 +355,8 @@ void ControlUnits::store(int job, const float* values, int count, uint64_t now_m
                      : sport ? kLeverSport : manual ? kLeverManual : 0;
     if (!mode) return;
     shown[0] = static_cast<float>(mode);
+  } else if (job == kJobFrontTorque || job == kJobFrontTorqueG) {
+    next_ms_[job == kJobFrontTorque ? kJobFrontTorqueG : kJobFrontTorque] = now_ms + kRefusedMs;
   } else if (job == kJobPedal) {
     next_ms_[kJobPedalSensor] = now_ms + kRefusedMs;
   } else if (job == kJobPedalSensor) {

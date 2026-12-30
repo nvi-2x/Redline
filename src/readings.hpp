@@ -29,6 +29,7 @@ enum Channel {
   kLateral,       // m/s2
   kLongitudinal,  // m/s2, braking negative
   kSteering,      // the steering wheel, degrees
+  kDriveMode,     // the driving experience switch, iDrive's number: drive_mode_name()
   kTorque,        // Nm, as the engine computer works it out; the computers give it too
   // The car's computers.
   kBoost,          // kPa above the outside air
@@ -43,7 +44,8 @@ enum Channel {
   kWheel,          // km/h, four
   kTyre = kWheel + 4,      // bar, four
   kTyreTemp = kTyre + 4,   // the air in the tyre, degrees C, four
-  kChannels = kTyreTemp + 4
+  kTyreTarget = kTyreTemp + 4,  // what the car itself wants it to have, bar, four
+  kChannels = kTyreTarget + 4
 };
 const int kCarDataChannels = kTorque + 1;
 enum { kLeverDrive = 1, kLeverSport, kLeverManual };  // kLever
@@ -59,9 +61,8 @@ struct Lamps {
   bool left, right;  // turn signals
   enum Lights { kLightsUnknown, kLightsOff, kLightsLow, kLightsHigh } lights;
   enum Traction { kTractionUnknown, kTractionOn, kTractionOff } traction;
-  bool parked;  // the parking brake is on
-  enum { kRaw = 5 };
-  int raw[kRaw];  // turn signal, high beam, parking light, DSCActive, parking brake; -1: none
+  enum { kRaw = 4 };
+  int raw[kRaw];  // turn signal, high beam, parking light, DSCActive; -1: none
 };
 /* `raw` into the lamps. `first_dsc`: DSCActive as first seen (-1: not yet):
  * every start switches the control on, so another value means it was changed. */
@@ -80,7 +81,7 @@ struct Units {
 };
 
 /* How far the car is tuned: only how far the gauges reach, never a limit. */
-enum Tune { kStock, kStage1, kStage2, kBigTurbo };
+enum Tune { kStock, kStage1, kStage2, kStage3, kBigTurbo, kTunes };  // stage 3: hybrid turbos in the stock place
 const float kBoostLow = -103.4f;  // the boost gauges' start, kPa: -15 psi
 /* The engine as it left the factory: the gauges' size, never a limit.
  * `boost_step`: how many steps its boost gauge reaches further than the Supra's. */
@@ -88,11 +89,21 @@ struct Engine {
   int nm, kw, boost_step;
 };
 float boost_high(const Engine& engine, Tune tune);  // the boost gauges' end, kPa
+/* What a tuned engine makes about: `peak_hp` where the driver told it (0: not),
+ * its torque then in proportion; else a usual one for that tune. */
+struct Peak {
+  float nm, kw;
+};
+Peak peak_of(const Engine& engine, Tune tune, int peak_hp);
 /* The top of the torque and power graph, in the units shown. */
-int power_top(const Engine& engine, Tune tune, Units units);
+int power_top(const Engine& engine, Tune tune, int peak_hp, Units units);
 
 /* The number after "key": in iDrive's JSON text; false when there is none. */
 bool json_number(const char* text, const char* key, double* out);
+
+/* A driving mode as the car's own displays name it; NULL for a number nobody
+ * has told yet. */
+const char* drive_mode_name(int mode);
 
 /* False for a number that means "not available" (iDrive passes on the bus's
  * highest one: 65535 rpm, 255 degrees) or that the car cannot have. */
@@ -167,6 +178,9 @@ const float kBarPerPsi = 0.0689476f;
 /* A short name for the log. */
 const char* channel_name(Channel channel);
 
+/* The engine's cylinders as iDrive has them; 0 while it tells none. */
+int read_cylinders(const nbt::app::CarData& car);
+
 /* The latest value of every channel iDrive has; how many the car gave. */
 int read_car(const nbt::app::CarData& car, Readings* out);
 
@@ -180,8 +194,9 @@ void add_power(Readings* out);
 struct DemoCar {
   Engine engine;
   Tune tune;
+  int peak_hp;
   int redline;
-  float wheelbase, steering, tank, tyre_bar;
+  float wheelbase, steering, tank, tyre_bar, tyre_rear_bar;
   bool across, front, rear;  // as CarLook
 };
 /* A simulated lap in `car`, `now_ms` into it. */

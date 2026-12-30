@@ -296,16 +296,7 @@ void GtLamp::build(lv_obj_t* parent, Kind kind, int x, int y) {
 void GtLamp::update(uint32_t color) {
   if (color == color_) return;
   color_ = color;
-  if (word_.label) set_color(word_, !color ? 0x696b6e : kind_ == kParked ? 0xffffff : 0x101113);
-  lv_obj_invalidate(object_);
-}
-
-void GtLamp::become(Kind kind) {
-  if (kind == kind_) return;
-  kind_ = kind;
-  color_ = 0;
-  set_text(word_, kind == kParked ? "P" : "ABS");
-  set_color(word_, 0x696b6e);
+  if (word_.label) set_color(word_, !color ? 0x696b6e : 0x101113);
   lv_obj_invalidate(object_);
 }
 
@@ -330,7 +321,7 @@ void GtLamp::draw(lv_layer_t* layer) const {
     Pen(layer, object_, 0x0e0f11).box(0, 0, kSize, kSize, half);
     Pen(layer, object_, dim).arc(half, half, half, 1, 0, 360);
   }
-  Pen pen(layer, object_, !color_ ? dim : kind_ == kParked ? 0xffffff : 0x101113);
+  Pen pen(layer, object_, !color_ ? dim : 0x101113);
   switch (kind_) {
     case kTraction:  // a car from behind, its tyres' tracks winding
       pen.line(16, 11, 28, 11, 2);
@@ -351,11 +342,6 @@ void GtLamp::draw(lv_layer_t* layer) const {
       pen.arc(22, 22, 12, 12, 270, 450);  // half a disc
       for (int i = 0; i < 4; ++i)  // level rays: the high beam's sign, also for the low one
         pen.line(8, 14 + 5.3f * static_cast<float>(i), 18, 14 + 5.3f * static_cast<float>(i), 2);
-      break;
-    case kParked:  // P in a ring, between two brake shoes
-      pen.arc(half, half, 12, 2, 0, 360);
-      pen.arc(half, half, 17, 2, 135, 225);
-      pen.arc(half, half, 17, 2, 315, 405);
       break;
     default: break;  // ABS: its word
   }

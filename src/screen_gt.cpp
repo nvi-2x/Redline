@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "car_shape.h"
 #include "screen.hpp"
 
 namespace supra {
@@ -29,6 +30,24 @@ bool lit_now(uint64_t now_ms) { return now_ms / 167 % 2 == 0; }
 
 void Screen::build_gt_car(GtCar& car, lv_obj_t* view) {
   const int middle = kMidW / 2;
+  if (look_.car.body == kBodyM550i) {
+    // The car's own picture, a tyre in its temperature's colour on each wheel.
+    const car_shape& shape = car_shapes[look_.car.body];
+    const int wide = static_cast<int>(shape.small->header.w), left = middle - wide / 2, top = 34;
+    const float scale = static_cast<float>(wide) / 200;
+    lv_obj_t* image = lv_image_create(view);
+    lv_image_set_src(image, shape.small);
+    lv_obj_set_pos(image, left, top);
+    for (int i = 0; i < 4; ++i) {
+      const int w = i < 2 ? 12 : 14, h = 32;
+      const float x = (100 + (i & 1 ? shape.side : -shape.side)) * scale, y = (i < 2 ? shape.front : shape.rear) * scale;
+      car.tyres[i] = make_box(view, left + static_cast<int>(lroundf(x)) - w / 2, top + static_cast<int>(lroundf(y)) - h / 2,
+                              w, h, kGrey, 4);
+      for (int k = 1; k < 5; ++k) make_box(car.tyres[i], 0, k * 6 + 1, w, 1, 0x101113, 0);
+      car.colors[i] = kGrey;
+    }
+    return;
+  }
   lv_obj_t* body = make_box(view, middle - 27, 54, 54, 164, 0xffffff, 15);
   lv_obj_set_style_bg_opa(body, 26, 0);
   lv_obj_set_style_border_width(body, 2, 0);
@@ -192,6 +211,7 @@ bool Screen::build_gt(lv_obj_t* page) {
 
   for (int i = 0; i < kPages; ++i) t.dots[i] = make_box(page, 0, 464, 7, 7, 0x5a5c5f, LV_RADIUS_CIRCLE);
   t.dots_for = -1;
+  modes_[kGt].build(page, kLeft, 20, 12);
   notes_[kGt] = put(page, kTiny, kYellow, "", kRight, kWidth - 20, 14);
   return true;
 }
@@ -342,8 +362,7 @@ void Screen::update_gt(const Readings& r, const Options& options, uint64_t now_m
   const uint32_t flash = !look_.strobe || lit_now(now_ms) ? kAmber : 0;
   t.lamps[0].update(off ? kAmber : slips && lamps.traction == Lamps::kTractionOn ? flash : 0);
   t.lamps[1].update(slips && lamps.traction != Lamps::kTractionOn ? flash : 0);
-  t.lamps[2].become(lamps.parked ? GtLamp::kParked : GtLamp::kAbs);
-  t.lamps[2].update(lamps.parked ? kAlarm : grip.any_lock ? flash : 0);
+  t.lamps[2].update(grip.any_lock ? flash : 0);
   t.lamps[3].update(lamps.lights == Lamps::kLightsHigh ? kHigh : lamps.lights == Lamps::kLightsLow ? kLow : 0);
   set_text(t.traction_off, off ? "TC OFF" : "");
   const bool blink = now_ms / 400 % 2 == 0;

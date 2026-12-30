@@ -12,7 +12,7 @@
 
 namespace supra {
 
-enum Body { kBodySupra, kBodyHatch, kBodyCoupe, kBodySedan, kBodyWagon, kBodySuv, kBodies };  // car_shapes[]
+enum Body { kBodySupra, kBodyHatch, kBodyCoupe, kBodySedan, kBodyWagon, kBodySuv, kBodyM550i, kBodies };  // car_shapes[]
 
 /* What a model has always. */
 struct Model {
@@ -24,12 +24,25 @@ struct Model {
   float wheelbase, steering;  // m; steering wheel degrees per wheel degree
   int tank;                   // litres
   int shift, redline;         // rpm, a petrol engine's; the driver can choose others
-  int tyre_psi;
+  int tyre_psi;               // cold; the front's where the axles differ (rear_psi_more)
 };
 
 /* The car of a CarPlay model text ("" or unknown makers' too): never NULL.
  * Without any text: the Supra, this application's first car. */
 const Model& model_of(const char* text);
+/* `model` with the engine it was found or chosen with: a G30 with eight
+ * cylinders is the M550i, a car of its own here. Else `model` itself. */
+const Model& variant_of(const Model& model, int cylinders);
+/* What the settings page and the log call it: "G30", "M550i"; "" unknown. */
+const char* model_name(const Model& model);
+/* How much more the rear tyres should have than the front ones, psi. */
+int rear_psi_more(const Model& model);
+/* The stability control tells the pressure each tyre should have, and it is
+ * the cold one (tyre records of 5 and 7 Series: docs/limits.md). */
+bool has_tyre_targets(const Model& model);
+/* driving.mode35up counts the driving modes as drive_mode_name() has them:
+ * told for the G30 only. */
+bool has_drive_modes(const Model& model);
 /* The car the driver chose on the settings page (`key`: Options' values of
  * kCarIs), with the engine it is mostly seen with; NULL for "auto". */
 struct Choice {

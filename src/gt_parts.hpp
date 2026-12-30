@@ -88,11 +88,10 @@ class GtBars {
 /* A lamp of the cluster, and the turn signals. `color` 0: unlit. */
 class GtLamp {
  public:
-  enum Kind { kTraction, kSlip, kAbs, kLight, kLeft, kRight, kParked };
+  enum Kind { kTraction, kSlip, kAbs, kLight, kLeft, kRight };
   enum { kSize = 44 };
   void build(lv_obj_t* parent, Kind kind, int x, int y);  // its middle
   void update(uint32_t color);
-  void become(Kind kind);  // the ABS lamp turns into the parking brake's, and back
 
  private:
   static void on_draw(lv_event_t* event);

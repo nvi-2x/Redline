@@ -14,19 +14,21 @@ namespace {
 /* Keys and defaults as in release/package.args. Either the choices, or a
  * range of whole numbers (finer than NBT Manager's six choices). */
 struct Entry {
-  const char* key;  // the car's two are only here: the package has no room for more
+  const char* key;  // the car's two and the power are only here: the package has no room for more
   const char* label;
   const char* standard;
-  const char* values[16];
-  const char* names[16];
+  enum { kMost = 20 };
+  const char* values[kMost];
+  const char* names[kMost];
   int low, high, by;  // 0: `values`
 };
 const Entry kEntries[kOptions] = {
     {"shift_rpm", "Shift light RPM", "6500", {}, {}, 4000, 7900, 50},
     {"redline", "Redline RPM", "7000", {}, {}, 5000, 7900, 50},
     {"shift_light", "Shift warning", "strobe", {"strobe", "steady"}, {"Flashing", "Steady"}, 0, 0, 0},
-    {"tune", "Tune (gauge range)", "stock", {"stock", "stage1", "stage2", "big_turbo"},
-     {"Stock", "Stage 1", "Stage 2", "Big turbo"}, 0, 0, 0},
+    {"tune", "Tune profile", "stock", {"stock", "stage1", "stage2", "stage3", "big_turbo"},
+     {"Stock", "Stage 1", "Stage 2", "Stage 3 hybrid", "Big turbo"}, 0, 0, 0},
+    {"power_hp", "Peak power (hp)", "auto", {"auto"}, {"By tune"}, 200, 1500, 25},
     {"boost_alert", "Boost alert (psi)", "off", {"off"}, {"Off"}, 15, 40, 1},
     {"tire_psi", "Tire target (cold psi)", "38", {}, {}, 28, 46, 1},
     {"speed", "Speed in", "mph", {"mph", "kmh"}, {"mph", "km/h"}, 0, 0, 0},
@@ -35,10 +37,10 @@ const Entry kEntries[kOptions] = {
     {"screen", "Opening screen", "daily", {"daily", "daily2", "sport", "sportplus", "track", "gt"},
      {"Daily", "Daily V2", "Sport", "Sport+", "Track", "GT"}, 0, 0, 0},
     {"car", "Car", "auto",
-     {"auto", "supra", "1series", "2series", "m2", "3series", "3wagon", "4series", "m4", "5series", "m5", "7series",
+     {"auto", "supra", "1series", "2series", "m2", "3series", "3wagon", "4series", "m4", "5series", "m550i", "m5", "7series",
       "x1", "x3", "x5", "mini"},
      {"Auto", "GR Supra", "1 Series", "2 Series", "M2", "3 Series", "3 Series wagon", "4 Series", "M4", "5 Series",
-      "M5", "7 Series", "X1", "X3", "X5", "MINI"}, 0, 0, 0},
+      "M550i", "M5", "7 Series", "X1", "X3", "X5", "MINI"}, 0, 0, 0},
     {"drive", "Driven wheels", "auto", {"auto", "rear", "all"}, {"Auto", "Rear", "All (xDrive)"}, 0, 0, 0},
     {"source", "Data source", "car", {"car", "demo"}, {"Car", "Demo"}, 0, 0, 0},
     {"debug_log", "Debug log", "off", {"off", "on"}, {"Off", "On"}, 0, 0, 0},
@@ -48,11 +50,12 @@ const Entry kEntries[kOptions] = {
      {"Tires", "Wheels", "Temperatures", "G-force", "Navigation"}, 0, 0, 0},
     {"hidden", "Hidden screens", "0", {}, {}, 0, (1 << kScreens) - 2, 1},  // never all of them
 };
+const Option kProfile[] = {kShiftRpm, kRedline, kPeakPower, kBoostAlert};
 const char kHeader[] = "SUPRADASH1\n", kFile[] = "dash-options";
 
 int listed(const Entry& e) {
   int n = 0;
-  while (n < 16 && e.values[n]) ++n;
+  while (n < Entry::kMost && e.values[n]) ++n;
   return n;
 }
 int count(const Entry& e) { return listed(e) + (e.by ? (e.high - e.low) / e.by + 1 : 0); }
@@ -86,6 +89,8 @@ Options::Options() {
   memset(ours_, 0, sizeof(ours_));
   memset(over_, 0, sizeof(over_));
   memset(car_, 0, sizeof(car_));
+  memset(kept_, 0, sizeof(kept_));
+  tune_ = 0;
   car_found("");
   for (int i = 0; i < kOptions; ++i) copy(manager_[i], kEntries[i].standard);
 }
@@ -117,12 +122,25 @@ void Options::drop_old() {
     if (strcmp(over_[i], manager_[i]) != 0) ours_[i][0] = '\0';
 }
 
+void Options::follow_tune() {
+  const int now = place(kEntries[kTune], get(kTune));
+  if (now == tune_) return;
+  for (int i = 0; i < kKept; ++i) {
+    const Option option = kProfile[i];
+    copy(kept_[tune_][i], ours_[option]);
+    copy(ours_[option], kept_[now][i]);
+    copy(over_[option], manager_[option]);
+  }
+  tune_ = now;
+}
+
 void Options::manager(const nbt::app::Settings& settings) {
   for (int i = 0; i < kOptions; ++i) {
     const char* value = settings.get(kEntries[i].key, kEntries[i].standard);
     copy(manager_[i], valid(static_cast<Option>(i), value) ? value : kEntries[i].standard);
   }
   drop_old();
+  follow_tune();
 }
 
 void Options::car_standard(Option option, int value) {
@@ -131,7 +149,7 @@ void Options::car_standard(Option option, int value) {
   if (valid(option, text)) copy(car_[option], text);
 }
 
-void Options::car_found(const char* code) { snprintf(found_, sizeof(found_), "Auto (%.8s)", *code ? code : "unknown"); }
+void Options::car_found(const char* name) { snprintf(found_, sizeof(found_), "Auto (%.8s)", *name ? name : "unknown"); }
 
 const char* Options::base(int i) const {
   return car_[i][0] && !strcmp(manager_[i], kEntries[i].standard) ? car_[i] : manager_[i];
@@ -145,7 +163,10 @@ void Options::set(Option option, const char* value) {
   copy(kept, value);
   copy(ours_[option], strcmp(kept, base(option)) ? kept : "");
   copy(over_[option], manager_[option]);
+  if (option == kTune) follow_tune();
 }
+
+bool Options::chosen(Option option) const { return ours_[option][0] || strcmp(manager_[option], kEntries[option].standard); }
 
 bool Options::shown(int screen) const { return !(atoi(get(kHidden)) >> screen & 1); }
 
@@ -196,6 +217,12 @@ size_t Options::write(char* out, size_t size) const {
   for (int i = 0; i < kOptions && at < size; ++i)
     if (ours_[i][0])
       at += static_cast<size_t>(snprintf(out + at, size - at, "%s %s %s\n", kEntries[i].key, ours_[i], over_[i]));
+  // The tune the values above belong to, and what the others keep.
+  if (at < size && tune_) at += static_cast<size_t>(snprintf(out + at, size - at, "profile %s now\n", kEntries[kTune].values[tune_]));
+  for (int t = 0; t < kProfiles; ++t)
+    for (int i = 0; i < kKept && at < size; ++i)
+      if (t != tune_ && kept_[t][i][0])
+        at += static_cast<size_t>(snprintf(out + at, size - at, "%s_%d %s kept\n", kEntries[kTune].values[t], i, kept_[t][i]));
   return at < size ? at : 0;
 }
 
@@ -204,6 +231,12 @@ void Options::parse(const char* text) {
   for (const char* line = strchr(text, '\n'); line && line[1]; line = strchr(line + 1, '\n')) {
     char key[17], value[kValueMax + 1], over[kValueMax + 1];
     if (sscanf(line + 1, "%16s %12s %12s", key, value, over) != 3) continue;
+    if (!strcmp(key, "profile") && valid(kTune, value)) tune_ = place(kEntries[kTune], value);
+    for (int t = 0; t < kProfiles; ++t) {
+      const size_t name = strlen(kEntries[kTune].values[t]);
+      const int i = !strncmp(key, kEntries[kTune].values[t], name) && key[name] == '_' && !key[name + 2] ? key[name + 1] - '0' : -1;
+      if (i >= 0 && i < kKept && !strcmp(over, "kept") && valid(kProfile[i], value)) copy(kept_[t][i], value);
+    }
     for (int i = 0; i < kOptions; ++i) {
       if (strcmp(key, kEntries[i].key) != 0 || !valid(static_cast<Option>(i), value)) continue;
       copy(ours_[i], value);
@@ -211,6 +244,7 @@ void Options::parse(const char* text) {
     }
   }
   drop_old();
+  follow_tune();
 }
 
 bool Options::save(const char* folder) const {

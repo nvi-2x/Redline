@@ -268,8 +268,6 @@ class UserLaunchTest(unittest.TestCase):
         app.wait(r"lamp traction control: 1", timeout=3)
         give("driving.DSCActive", '{"DSCActive":0}')
         app.wait(r"lamp traction control: 0", timeout=3)
-        give("driving.parkingBrake", '{"parkingBrake":2}')
-        app.wait(r"lamp parking brake: 2", timeout=3)
         for sequence, phase in enumerate((1, 3), 1):
             theirs.send(struct.pack("<cBBBIHH", b"T", 1, 1, 0, sequence, 1280, 480) +
                         struct.pack("<BBHH", 0, phase, 720, 300))
@@ -424,8 +422,66 @@ class UserLaunchTest(unittest.TestCase):
             done.set()
             thread.join()
 
+    def test_it_knows_an_m550i(self):
+        """A G30 with eight cylinders is the M550i: its tyres and front axle in
+        the G series' records, its driving mode as it is switched."""
+        ini = self.tmp / "carplay.ini"
+        ini.write_text("[General]\nManufacturer=BMW\nModel=G30-NBTEvo-0318\n")
+        cds = self.tmp / "cds"
+        cds.mkdir(mode=0o700)
+
+        def give(name, value):
+            path, fresh = cds / f"nbt-bridge1-cds-{name}", cds / "fresh"
+            fresh.write_text(f"1 {value}\n")
+            fresh.chmod(0o600)
+            fresh.rename(path)
+
+        give("engine.info", '{"info":{"numberOfGears":8,"numberOfCylinders":8,"fuelType":1,"gearboxType":1,"displacement":4395}}')
+        give("driving.mode35up", '{"mode":4}')
+        ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
+        self.addCleanup(theirs.close)
+        channel = fcntl.fcntl(ours.fileno(), fcntl.F_DUPFD, 10)
+        self.addCleanup(os.close, channel)
+        self.assertEqual(channel, 10)
+        ours.close()
+        # The tyres of a 2018 5 Series: OBDb's tests of BMW-5-Series.
+        answers = {(0x12, b"\x01\x0f"): b"\x41\x0f\x46", (0x19, b"\x22\xf1\x50"): b"\x62\xf1\x50\x0f\x21\x80",
+                   (0x19, b"\x22\xdb\x32"): bytes.fromhex("62db3208220002084c0020"),
+                   (0x29, b"\x22\xdc\x98"): bytes.fromhex("62dc9851ac21950009ac3c0960b1e85d003b0001ff0000ff050300"),
+                   (0x29, b"\x22\xdc\x99"): bytes.fromhex("62dc9951aba5ae0109313a0960ada05d002f0001ff0000ff050300"),
+                   (0x29, b"\x22\xdc\x9a"): bytes.fromhex("62dc9a51ac2b3e030a1c330af0a3a95d004f0001ff0000ff050300"),
+                   (0x29, b"\x22\xdc\x9b"): bytes.fromhex("62dc9b51ab20f0020a35350af0a1485d00360001ff0000ff050300")}
+        done = threading.Event()
+
+        def serve():
+            theirs.settimeout(0.2)
+            while not done.is_set():
+                try:
+                    request = theirs.recv(2048)
+                except socket.timeout:
+                    continue
+                _, ecu, number, _ = struct.unpack("<BBHH", request[:6])
+                answer = answers.get((ecu, request[6:]), bytes((0x7F, request[6], 0x31)))
+                theirs.send(struct.pack("<BBHBB", 0x81, ecu, number, 0, 1) + answer)
+
+        thread = threading.Thread(target=serve)
+        thread.start()
+        try:
+            app = self.start({"NBT_DIAG_FD": "10", "NBT_CARPLAY_INI": str(ini), "NBT_CDS_DIR": str(cds)},
+                             caps="show,controller,car-data,diag", fds=(channel,), screen="track")
+            for line in ("engine: 8 cylinders", "car: M550i", "car: xDrive", "drive mode: 4", "reading front axle torque: ok",
+                         "reading tyre pressure FL: ok", "reading tyre pressure RR: ok", "reading tyre target RL: ok"):
+                if not any(line in seen for seen in app.seen):
+                    app.wait(re.escape(line), timeout=15)
+            give("driving.mode35up", '{"mode":2}')
+            app.wait(r"drive mode: 2", timeout=3)
+            self.assertEqual(app.stop(), 0, app.seen[-20:])
+        finally:
+            done.set()
+            thread.join()
+
     def test_the_knob_shows_another_car_and_goes_back_to_auto(self):
-        """Settings, eleven rows down to the car, one on (GR Supra to a 1
+        """Settings, twelve rows down to the car, one on (GR Supra to a 1
         Series), then back to automatic."""
         ini = self.tmp / "carplay.ini"
         ini.write_text("[General]\nManufacturer=Toyota\nModel=J29-NBTEvo-0319\n")
@@ -444,7 +500,7 @@ class UserLaunchTest(unittest.TestCase):
 
         send()
         push()  # the settings page, on its second row
-        for _ in range(10):
+        for _ in range(11):
             send(rotation=1)
         push()
         send(rotation=2)

@@ -29,6 +29,17 @@ hold BACK to close.
 | [Track](docs/screen-track.png) | The car with its drivetrain and each wheel, temperatures, g |
 | [GT](docs/screen-gt.png) | Two dials whose rims fill, shift bars, pedals, lamps; a middle to scroll: tires, wheels, temperatures, g, navigation |
 
+**The BMW M550i xDrive (G30, 2017 to 2019)** has a picture of its own, drawn to
+BMW's measurements, on [every screen with a car](docs/screen-m550i-daily2.png), its
+[V8 and xDrive](docs/screen-m550i-track.png), a tire target for each axle and the
+[driving mode](docs/screen-m550i-gt.png) (Comfort, Sport, Sport+, Eco Pro) on all six
+screens. Redline takes a G30 with eight cylinders for one; else choose it in
+Settings, Car. Not yet tried in an M550i: [docs/car-test.md](docs/car-test.md), part D.
+
+**Tune profiles** ([settings](docs/screen-settings-tune.png)): Stock, Stage 1, Stage 2, Stage 3 hybrid and Big
+turbo set how far the gauges reach, and each keeps its own shift point, redline,
+peak power and boost alert. They change the display only, never the engine.
+
 The pictures show simulated values. The turn arrow on Daily V2 and GT needs the
 native form (below); the released module shows the distance left instead.
 
@@ -36,7 +47,7 @@ native form (below); the released module shows the distance left instead.
 
 | Permission | Why |
 | --- | --- |
-| Car data | iDrive's speed, RPM, gear, fuel, temperatures, g, steering, the time, turn signals, lights, traction control, parking brake, and what is left of a route in its own maps (never the position) |
+| Car data | iDrive's speed, RPM, gear, fuel, temperatures, g, steering, the time, turn signals, lights, traction control, the driving mode, the number of cylinders, and what is left of a route in its own maps (never the position) |
 | Engine data (`diag`, class `read`) | Services 01 and 22 only: boost, torque, charge air, outside and transmission temperature, accelerator, gear lever, wheel speeds, tires, xDrive. Engine 12, transmission 18, transfer case 19, stability control 29 |
 | Touch, controller, gamepad | Changing screens and settings |
 
