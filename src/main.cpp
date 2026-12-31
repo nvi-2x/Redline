@@ -182,10 +182,17 @@ int main(int argc, char** argv) {
   nbt::app::CarProfile profile;
   const bool named = nbt::app::read_car_profile(&profile, getenv("NBT_CARPLAY_INI"));
   Found found = {&supra::model_of(profile.model), false, false, named && profile.model[0], 0};
+  const bool from_carplay = found.named;
+  const supra::Choice* const last = from_carplay ? NULL : supra::choice_of(options.last_found());
+  if (last) {
+    found.model = &supra::variant_of(supra::model_of(last->code), last->cylinders);
+    found.named = true;
+  }
   options.car_found(found.named ? supra::model_name(*found.model) : "");
   Config config = read_config(options, found);
   nbt::app::log_info("car: %s, drawn as %s", !named ? "no profile" : profile.model[0] ? profile.model : "no model",
                      supra::body_name(config.look.car.body));
+  if (last) nbt::app::log_info("car: %s, as found before", supra::model_name(*found.model));
   supra::MenuState menu;
   supra::CenterState center;
   supra::RouteReader route;
@@ -225,7 +232,7 @@ int main(int argc, char** argv) {
     nbt::app::log_info("car computers: %s", computers.start() ? "granted" : "not granted");
   if (lifecycle.is_user_mode() && !config.demo)
     nbt::app::log_info("turns: %s", guidance->start() ? "granted" : "not granted");
-  bool turned = false;
+  bool turned = false, asked = false;
   int drive_mode = 0, mode_lines = 0;
   nbt::app::log_stage("running");
 
@@ -308,6 +315,19 @@ int main(int argc, char** argv) {
           nbt::app::log_info("car: %s", supra::model_name(variant));
           learnt = true;
         }
+      }
+      computers.want_car_model(!from_carplay || !strcmp(found.model->code, "G30"));
+      const supra::Model* const told = computers.car_model();
+      if (told && !asked) {
+        asked = true;
+        const supra::Model& model = supra::variant_of(*told, found.cylinders);
+        nbt::app::log_info("car: %s, from its model code", supra::model_name(model));
+        learnt = learnt || !found.named || &model != found.model;
+        found.model = &model;
+        found.named = true;
+        options.car_found(supra::model_name(model));
+        if (!from_carplay && options.remember_found(supra::choice_key(model)) && !options.save(lifecycle.data_dir()))
+          nbt::app::log_info("the settings could not be saved");
       }
       // Its numbers are not documented: a new one is worth knowing.
       const supra::Reading& mode = readings.at[supra::kDriveMode];

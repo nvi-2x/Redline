@@ -33,8 +33,8 @@ hold BACK to close.
 BMW's measurements, on [every screen with a car](docs/screen-m550i-daily2.png), its
 [V8 and xDrive](docs/screen-m550i-track.png), a tire target for each axle and the
 [driving mode](docs/screen-m550i-gt.png) (Comfort, Sport, Sport+, Eco Pro) on all six
-screens. Redline takes a G30 with eight cylinders for one; else choose it in
-Settings, Car. Not yet tried in an M550i: [docs/car-test.md](docs/car-test.md), part D.
+screens. Redline finds it by itself, or choose it in Settings, Car. Tried in a 2018 M550i
+([docs/car-test.md](docs/car-test.md), part D).
 
 **Tune profiles** ([settings](docs/screen-settings-tune.png)): Stock, Stage 1, Stage 2, Stage 3 hybrid and Big
 turbo set how far the gauges reach, and each keeps its own shift point, redline,

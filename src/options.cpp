@@ -91,6 +91,7 @@ Options::Options() {
   memset(car_, 0, sizeof(car_));
   memset(kept_, 0, sizeof(kept_));
   tune_ = 0;
+  last_found_[0] = '\0';
   car_found("");
   for (int i = 0; i < kOptions; ++i) copy(manager_[i], kEntries[i].standard);
 }
@@ -166,6 +167,12 @@ void Options::set(Option option, const char* value) {
   if (option == kTune) follow_tune();
 }
 
+bool Options::remember_found(const char* key) {
+  if (!key || !strcmp(key, last_found_)) return false;
+  copy(last_found_, key);
+  return true;
+}
+
 bool Options::chosen(Option option) const { return ours_[option][0] || strcmp(manager_[option], kEntries[option].standard); }
 
 bool Options::shown(int screen) const { return !(atoi(get(kHidden)) >> screen & 1); }
@@ -217,6 +224,7 @@ size_t Options::write(char* out, size_t size) const {
   for (int i = 0; i < kOptions && at < size; ++i)
     if (ours_[i][0])
       at += static_cast<size_t>(snprintf(out + at, size - at, "%s %s %s\n", kEntries[i].key, ours_[i], over_[i]));
+  if (at < size && last_found_[0]) at += static_cast<size_t>(snprintf(out + at, size - at, "found %s car\n", last_found_));
   // The tune the values above belong to, and what the others keep.
   if (at < size && tune_) at += static_cast<size_t>(snprintf(out + at, size - at, "profile %s now\n", kEntries[kTune].values[tune_]));
   for (int t = 0; t < kProfiles; ++t)
@@ -231,6 +239,7 @@ void Options::parse(const char* text) {
   for (const char* line = strchr(text, '\n'); line && line[1]; line = strchr(line + 1, '\n')) {
     char key[17], value[kValueMax + 1], over[kValueMax + 1];
     if (sscanf(line + 1, "%16s %12s %12s", key, value, over) != 3) continue;
+    if (!strcmp(key, "found") && valid(kCarIs, value) && strcmp(value, "auto") != 0) copy(last_found_, value);
     if (!strcmp(key, "profile") && valid(kTune, value)) tune_ = place(kEntries[kTune], value);
     for (int t = 0; t < kProfiles; ++t) {
       const size_t name = strlen(kEntries[kTune].values[t]);

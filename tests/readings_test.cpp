@@ -433,6 +433,12 @@ int main() {
     const CarLook eight = look_of(m550i, kDriveAuto, false, 0);
     check(eight.front && eight.rear && eight.cylinders == 8 && engine_of(m550i, 8, false).nm == 650 && engine_of(g30, 6, false).nm == 450,
           "always xDrive, a V8");
+    // Made-up numbers in the form of a VIN.
+    check(model_of_vin("WBAJB9C50J0000000", 17) == &m550i && model_of_vin("WBAJB910000000000", 17) == &m550i, "an M550i by its VIN");
+    check(model_of_vin("WBAJE7C50J0000000", 17) == &g30 && model_of_vin("WBAJA5C50J0000000", 17) == &g30, "another G30");
+    check(!model_of_vin("WBAXX9C50J0000000", 17) && !model_of_vin("WBSJB9C50J0000000", 17) && !model_of_vin("WBAJB9C50J000000", 16) &&
+              !model_of_vin("", 0), "none it knows");
+    check(!strcmp(choice_key(m550i), "m550i") && !strcmp(choice_key(g30), "5series") && !choice_key(model_of("F10")), "how it is remembered");
     check(has_drive_modes(m550i) && !has_drive_modes(model_of("J29")) && has_tyre_targets(m550i) && !has_tyre_targets(model_of("F30")),
           "what only it tells");
     check(!strcmp(drive_mode_name(1), "SPORT") && !strcmp(drive_mode_name(2), "SPORT+") && !strcmp(drive_mode_name(4), "COMFORT") &&
@@ -617,6 +623,12 @@ int main() {
       o.set(kTune, "stage3");
       check(!strcmp(o.get(kPeakPower), "850") && !strcmp(o.get(kBoostAlert), "34"), "and stage 3's");
     }
+    check(!*options.last_found() && options.remember_found("m550i") && !options.remember_found("m550i") && !options.remember_found(NULL), "a car found");
+    check(options.write(text, sizeof(text)) > 0, "written");
+    again.parse(text);
+    check(!strcmp(again.last_found(), "m550i"), "and known the next time");
+    again.parse("SUPRADASH1\nfound zeppelin car\nfound auto car\n");
+    check(!strcmp(again.last_found(), "m550i"), "no such car");
     again.parse("SUPRADASH1\nstage3_9 5 kept\nstage3_ 5 kept\nstage3_0 99 kept\nprofile stage9 now\n");
     check(!strcmp(again.get(kPeakPower), "850"), "a damaged file changes nothing");
   }

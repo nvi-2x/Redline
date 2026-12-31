@@ -480,6 +480,57 @@ class UserLaunchTest(unittest.TestCase):
             done.set()
             thread.join()
 
+    def test_it_finds_the_car_without_carplay_naming_it(self):
+        """No model in CarPlay's file: the VIN's model code tells, and the next
+        start knows it at once. The VIN itself is kept nowhere."""
+        vin = b"WBAJB9C50J0000000"  # made up
+        ini = self.tmp / "carplay.ini"
+        ini.write_text("[General]\nManufacturer=BMW\n")
+        ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
+        self.addCleanup(theirs.close)
+        channel = fcntl.fcntl(ours.fileno(), fcntl.F_DUPFD, 10)
+        self.addCleanup(os.close, channel)
+        self.assertEqual(channel, 10)
+        ours.close()
+        # The engine's computer refuses, the gearbox's tells.
+        answers = {(0x12, b"\x01\x0f"): b"\x41\x0f\x46", (0x18, b"\x22\xf1\x90"): b"\x62\xf1\x90" + vin}
+        done, asked = threading.Event(), []
+
+        def serve():
+            theirs.settimeout(0.2)
+            while not done.is_set():
+                try:
+                    request = theirs.recv(2048)
+                except socket.timeout:
+                    continue
+                _, ecu, number, _ = struct.unpack("<BBHH", request[:6])
+                if request[6:] == b"\x22\xf1\x90":
+                    asked.append(ecu)
+                answer = answers.get((ecu, request[6:]), bytes((0x7F, request[6], 0x31)))
+                theirs.send(struct.pack("<BBHBB", 0x81, ecu, number, 0, 1) + answer)
+
+        thread = threading.Thread(target=serve)
+        thread.start()
+        try:
+            env = {"NBT_DIAG_FD": "10", "NBT_CARPLAY_INI": str(ini)}
+            app = self.start(env, caps="show,controller,diag", fds=(channel,))
+            app.wait(r"car: M550i, from its model code", timeout=20)
+            self.assertTrue(any("no model, drawn as Supra" in line for line in app.seen), app.seen)
+            self.assertEqual(asked, [0x12, 0x12, 0x18])
+            self.assertEqual(app.stop(), 0, app.seen[-20:])
+            self.assertEqual((self.tmp / "dash-options").read_text(), "SUPRADASH1\nfound m550i car\n")
+            again = self.start(env, caps="show,controller,diag", fds=(channel,))
+            self.assertTrue(any("no model, drawn as M550i" in line for line in again.seen), again.seen)
+            self.assertEqual(again.stop(), 0, again.seen[-20:])
+            for line in app.seen + again.seen:
+                self.assertNotIn("WBA", line)
+        finally:
+            done.set()
+            thread.join()
+        for path in self.tmp.rglob("*"):
+            if path.is_file():
+                self.assertNotIn(vin, path.read_bytes(), path)
+
     def test_the_knob_shows_another_car_and_goes_back_to_auto(self):
         """Settings, twelve rows down to the car, one on (GR Supra to a 1
         Series), then back to automatic."""

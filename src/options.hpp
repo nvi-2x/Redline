@@ -46,6 +46,10 @@ class Options {
   void car_found(const char* name);
   const char* get(Option option) const;
   void set(Option option, const char* value);
+  /* The car found the last time (car.hpp, choice_key()), so that the next start
+   * draws it at once; "": none. True when that is news, to be saved. */
+  const char* last_found() const { return last_found_; }
+  bool remember_found(const char* key);
   /* Somebody chose it, here or in NBT Manager: it is not just the car's standard. */
   bool chosen(Option option) const;
 
@@ -87,7 +91,7 @@ class Options {
   enum { kProfiles = 5, kKept = 4 };  // the tunes; what each keeps (kProfile in options.cpp)
   int tune_;  // whose values `ours_` holds
   char kept_[kProfiles][kKept][kValueMax + 1];  // "": none; of `tune_` out of date
-  char found_[20];
+  char found_[20], last_found_[kValueMax + 1];
   const char* base(int i) const;  // without ours
   char manager_[kOptions][kValueMax + 1];
   char car_[kOptions][kValueMax + 1];   // "": as the package says

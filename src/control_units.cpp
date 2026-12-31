@@ -41,6 +41,7 @@ const Ask kAsks[kJobs] = {
     {"torque", 0x12, 0x01, 0x62, 100, 1000},
     {"fuel type", 0x12, 0x01, 0x51, 5000, 0},
     {"transfer case", 0x19, 0x22, 0xF150, 5000, 0},
+    {"car model", 0x12, 0x22, 0xF190, 2000, 0},
     {"front axle torque", 0x19, 0x22, 0x4003, 200, 1000},
     {"front axle torque (DB32)", 0x19, 0x22, 0xDB32, 200, 1000},  // a G30's
     {"xDrive state", 0x29, 0x22, 0xDBE1, 5000, 15000},
@@ -57,6 +58,9 @@ const Ask kAsks[kJobs] = {
     {"tyre RR", 0x29, 0x22, 0xDC9B, 5000, 600000},
 };
 const int kTries = 3;  // of a question asked once
+// The VIN is in most computers: the engine's twice, the gearbox's, the stability control's.
+const uint8_t kModelEcus[] = {0x12, 0x12, 0x18, 0x29};
+const int kModelTries = sizeof(kModelEcus);
 const unsigned kTimeoutMs = 500, kRefusedMs = 60000, kSilentMs = 3000;
 
 unsigned big16(const uint8_t* d) { return static_cast<unsigned>(d[0]) << 8 | d[1]; }
@@ -140,6 +144,9 @@ int job_decode(int job, const uint8_t* answer, size_t size, float out[4]) {
     case kJobTransferCase:  // its diagnostic index: that it has one is enough
       out[0] = 1;
       return n >= 3 ? 1 : 0;
+    case kJobCarModel:  // the VIN: only whether it names a known model
+      out[0] = 1;
+      return model_of_vin(reinterpret_cast<const char*>(d), n) ? 1 : 0;
     case kJobFrontTorque:  // Nm + 2500, then 2 for a valid signal
       if (n != 3 || d[2] != 2) return 0;
       out[0] = static_cast<float>(big16(d)) - 2500.0f;
@@ -203,7 +210,7 @@ int job_decode(int job, const uint8_t* answer, size_t size, float out[4]) {
 }
 
 ControlUnits::ControlUnits()
-    : started_(false), stop_(false), wheels_(false), pedal_(false), transfer_(false), diesel_(false), transfer_case_(false), outside_air_(0), torque_reference_(0), program_(-1), pedal_low_(100), pedal_high_(75), silent_(0) {
+    : started_(false), stop_(false), wheels_(false), pedal_(false), transfer_(false), model_wanted_(false), diesel_(false), transfer_case_(false), model_(NULL), outside_air_(0), torque_reference_(0), program_(-1), pedal_low_(100), pedal_high_(75), silent_(0) {
   pthread_mutex_init(&mutex_, NULL);
   memset(values_, 0, sizeof(values_));
   memset(next_ms_, 0, sizeof(next_ms_));
@@ -247,10 +254,11 @@ void ControlUnits::run() {
       if (next_ms_[i] > now || (i == kJobWheels && !wheels_)) continue;
       if ((i == kJobPedal || i == kJobPedalSensor || i == kJobProgram || i == kJobLever) && !pedal_) continue;
       if ((i == kJobFrontTorque || i == kJobFrontTorqueG || i == kJobXdriveOn) && !(wheels_ && transfer_case_)) continue;
-      if (i == kJobFuelType || i == kJobTransferCase) {
+      if (i == kJobFuelType || i == kJobTransferCase || i == kJobCarModel) {
         // Only while the computers answer, a few times, until one tells.
         if (silent_ || !(answered_[kJobIntake] || answered_[kJobPressureBmw] || answered_[kJobTorque])) continue;
-        if (answered_[i] || tries_[i - kJobFuelType] >= kTries || (i == kJobTransferCase && !transfer_)) continue;
+        if (answered_[i] || tries_[i - kJobFuelType] >= (i == kJobCarModel ? kModelTries : kTries)) continue;
+        if ((i == kJobTransferCase && !transfer_) || (i == kJobCarModel && !model_wanted_)) continue;
       }
       if (job < 0 || next_ms_[i] < next_ms_[job]) job = i;
     }
@@ -268,14 +276,15 @@ void ControlUnits::ask(int job, uint64_t now_ms) {
   uint8_t ecu, uds[3], answer[64];
   size_t size = 0;
   const size_t length = job_request(job, &ecu, uds);
+  if (job == kJobCarModel) ecu = kModelEcus[tries_[job - kJobFuelType]];
   const nbt::app::Diag::Status status =
       diag_.request(ecu, uds, length, answer, sizeof(answer), &size, kTimeoutMs);
   next_ms_[job] = now_ms + kAsks[job].every_ms;
   if (status == nbt::app::Diag::kCancelled) return;
-  const bool once = job == kJobFuelType || job == kJobTransferCase;
+  const bool once = job == kJobFuelType || job == kJobTransferCase || job == kJobCarModel;
   if (once) {
     // Silence here means a car without that computer, not a car asleep.
-    if (++tries_[job - kJobFuelType] == kTries) nbt::app::log_info("car computers: %s asked", kAsks[job].name);
+    if (++tries_[job - kJobFuelType] == (job == kJobCarModel ? kModelTries : kTries)) nbt::app::log_info("car computers: %s asked", kAsks[job].name);
     if (status != nbt::app::Diag::kOk) return;
   }
   if (status != nbt::app::Diag::kOk) {
@@ -286,6 +295,10 @@ void ControlUnits::ask(int job, uint64_t now_ms) {
   silent_ = 0;
   float values[4];
   const int count = job_decode(job, answer, size, values);
+  if (job == kJobCarModel) {
+    if (count > 0) model_ = model_of_vin(reinterpret_cast<const char*>(answer) + 3, size - 3);
+    memset(answer + 1, 0, sizeof(answer) - 1);  // no copy of the VIN stays
+  }
   if (count > 0) {
     refused_[job] = 0;
     if (!answered_[job]) nbt::app::log_info("car computers: %s ok", kAsks[job].name);
@@ -315,6 +328,7 @@ void ControlUnits::store(int job, const float* values, int count, uint64_t now_m
     transfer_case_ = true;
     return;
   }
+  if (job == kJobCarModel) return;
   if (job == kJobProgram) {
     program_ = static_cast<int>(values[0]);
     return;

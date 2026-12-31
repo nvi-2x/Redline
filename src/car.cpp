@@ -119,6 +119,22 @@ const Model& variant_of(const Model& model, int cylinders) {
   return cylinders == 8 && !strcmp(model.code, kM550i.code) ? kM550i : model;
 }
 
+const Model* model_of_vin(const char* vin, size_t size) {
+  // docs/limits.md, "Which car". Its 530e and later years are not listed there.
+  static const char kG30[][4] = {"JA5", "JA7", "JB3", "JB5", "JC3", "JC5", "JC9", "JD1", "JD3", "JD9", "JE3", "JE5", "JE7"};
+  if (size != 17 || strncmp(vin, "WBA", 3) != 0) return NULL;
+  if (!strncmp(vin + 3, "JB9", 3)) return &kM550i;
+  for (size_t i = 0; i < sizeof(kG30) / sizeof(kG30[0]); ++i)
+    if (!strncmp(vin + 3, kG30[i], 3)) return &model_of("G30");
+  return NULL;
+}
+
+const char* choice_key(const Model& model) {
+  for (size_t i = 0; i < sizeof(kChoices) / sizeof(kChoices[0]); ++i)
+    if (&variant_of(model_of(kChoices[i].code), kChoices[i].cylinders) == &model) return kChoices[i].key;
+  return NULL;
+}
+
 const char* model_name(const Model& model) { return &model == &kM550i ? "M550i" : model.code; }
 
 int rear_psi_more(const Model& model) { return &model == &kM550i ? 6 : 0; }

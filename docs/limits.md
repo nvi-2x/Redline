@@ -57,6 +57,15 @@ engine (`engine_of()`): its own for M models, else the usual engine with that
 many cylinders. The boost gauge starts at 20 psi, at 25 for the M3, M4, X3 M
 and X4 M, at 30 for the M5, X5 M, X6 M and diesels: our choice, a size only.
 
+**Which car.** CarPlay's configuration names the model (`G30-NBTEvo-0318`), but not
+in every car: a 2018 M550i's gave none. There, and for a G30 whose cylinders iDrive
+does not tell, Redline asks the computers for the VIN (`22 F190`: the engine's, then
+the gearbox's and the stability control's) and compares its characters 4 to 6 with
+BMW's production codes [27]: JB9 is the M550i xDrive (JB91 Europe, JB93 USA); JA5,
+JA7, JB3, JB5, JC3, JC5, JC9, JD1, JD3, JD9, JE3, JE5 and JE7 are other G30 sedans.
+The VIN is wiped after that: it is not logged, saved or shown. Only the model found
+("m550i") is saved, so that the next start draws the right car at once.
+
 **Tires of the G series.** The stability control's record of a tire (`22 DC98` to
 `DC9B`) has two layouts. F series cars answer 29 bytes: pressure low byte first,
 degrees Celsius. The 2017 to 2022 5 Series in OBDb's collection [25] answer 24:
@@ -132,3 +141,4 @@ whether xDrive is switched off. The app only reads it.
 24. https://www.michelinman.com/auto/manufacturers/bmw/m550i-xdrive
 25. OBDb, BMW 5 Series, signal set and recorded answers (CC BY-SA 4.0): https://github.com/OBDb/BMW-5-Series
 26. https://github.com/LeongKY/HUD-Plus/issues/10
+27. https://www.bimmerarchive.org/e-code/g30.html

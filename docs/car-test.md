@@ -68,7 +68,8 @@ read the screen, or stop first.
 
 | # | Do | Expect |
 | --- | --- | --- |
-| D1 | Settings, **Car** | "Auto (M550i)" and the log's `engine: 8 cylinders`. If it says "Auto (G30)", send the log and choose M550i |
+| D1 | Settings, **Car**: Auto. Engine on, wait half a minute | "Auto (M550i)", and the log's `car: M550i, from its model code` or `car: M550i`. If it says "Auto (unknown)" or "Auto (G30)", send the log and choose M550i |
+| D1a | Close Redline and start it again | The M550i from the first picture on; the log says `as found before`. The VIN is nowhere in the log |
 | D2 | Daily, Daily V2 (Tires), Track, GT | The M550i: grey mirrors, sunroof, a V8, a shaft to the front axle |
 | D3 | Go through every driving mode: Eco Pro, Comfort, Sport, Sport+, the Individual ones, Comfort Plus or Adaptive if it has them | The same name on Redline. For "MODE" and a number, note both: that number is not known yet |
 | D4 | Daily V2, Tires: the target | The door label's, front and rear |

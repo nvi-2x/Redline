@@ -11,6 +11,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "car.hpp"
 #include "nbt/app/diag.hpp"
 #include "readings.hpp"
 
@@ -33,6 +34,7 @@ enum Job {
   kJobTorque,
   kJobFuelType,      // once: a diesel?
   kJobTransferCase,  // once: xDrive?
+  kJobCarModel,      // once: the model in the VIN, of the engine's computer or another
   kJobFrontTorque,   // what xDrive sends forward (two ways), and whether it is on
   kJobFrontTorqueG,
   kJobXdriveOn,
@@ -69,6 +71,10 @@ class ControlUnits {
   /* The transfer case only on a car that may have one: elsewhere nobody
    * answers, and that takes time. */
   void want_transfer_case(bool wanted) { transfer_ = wanted; }
+  /* The model only where nothing else tells it. */
+  void want_car_model(bool wanted) { model_wanted_ = wanted; }
+  /* The one the VIN names, NULL while not known. */
+  const Model* car_model() const { return model_; }
   /* What was found so far; both stay once true. */
   bool diesel() const { return diesel_; }
   bool transfer_case() const { return transfer_case_; }
@@ -91,7 +97,8 @@ class ControlUnits {
   pthread_t thread_;
   pthread_mutex_t mutex_;
   bool started_;
-  volatile bool stop_, wheels_, pedal_, transfer_, diesel_, transfer_case_;
+  volatile bool stop_, wheels_, pedal_, transfer_, model_wanted_, diesel_, transfer_case_;
+  const Model* volatile model_;
   Value values_[kChannels];  // under mutex_
   // The thread's own.
   uint64_t next_ms_[kJobs];
@@ -102,7 +109,7 @@ class ControlUnits {
   int program_;  // the gearbox's shift program, -1: not known
   float pedal_low_, pedal_high_;  // what its sensor gave so far
   int silent_;
-  int tries_[2];  // of the two that are asked once
+  int tries_[3];  // of the three that are asked once
 };
 
 }  // namespace supra
