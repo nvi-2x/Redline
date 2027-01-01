@@ -39,7 +39,7 @@ Send both to your phone, for example by USB cable or cloud storage.
 | B3b | Settings, **Configure screens**: push on Sport to hide it, BACK twice, turn the knob | Sport is passed over; it comes back when ticked again |
 | B3a | Settings, **Car** | "Auto (J29)": the app recognised the Supra. Note it if it says anything else |
 | B3c | On GT, tilt the knob up and down, then tap the left and the right half of the middle | Tires, Wheels, Temperatures, G-force, Navigation, round and round |
-| B3d | On GT, with Debug log on: turn signals left, right, hazard; lights off, low, high beam; traction control button once, then held; parking brake on and off | The arrows and lamps follow; ABS turns into a red parking brake sign. The log says `lamp ...: number` at each change: send it, these numbers are not documented |
+| B3d | On GT, with Debug log on: turn signals left, right, hazard; lights off, low, high beam; traction control button once, then held | The arrows and lamps follow. The log says `lamp ...: number` at each change: send it, these numbers are not documented |
 | B3e | On GT, press the accelerator slowly (engine off) | The GAS bar follows, empty with the foot off |
 | B4 | Compare fuel and range with the car's display | Close to the same |
 | B5 | Boost | About 0 psi |
@@ -61,7 +61,22 @@ Send both to your phone, for example by USB cable or cloud storage.
 Tires may show `--`: their sensors sleep until the car has moved. Wheel speeds,
 torque under load and shift lights cannot be tested while parked.
 
-## D. Afterwards
+## D. An M550i (G30)
+
+After parts B and C, with Debug log on. D5 and D6 need a drive: let a passenger
+read the screen, or stop first.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| D1 | Settings, **Car**: Auto. Engine on, wait half a minute | "Auto (M550i)", and the log's `car: M550i, from its model code` or `car: M550i`. If it says "Auto (unknown)" or "Auto (G30)", send the log and choose M550i |
+| D1a | Close Redline and start it again | The M550i from the first picture on; the log says `as found before`. The VIN is nowhere in the log |
+| D2 | Daily, Daily V2 (Tires), Track, GT | The M550i: grey mirrors, sunroof, a V8, a shaft to the front axle |
+| D3 | Go through every driving mode: Eco Pro, Comfort, Sport, Sport+, the Individual ones, Comfort Plus or Adaptive if it has them | The same name on Redline. For "MODE" and a number, note both: that number is not known yet |
+| D4 | Daily V2, Tires: the target | The door label's, front and rear |
+| D5 | After ten minutes of driving, compare the four tires with iDrive's own tire page | The same within 1 psi. **Look at the rear left and rear right**: if they are swapped, say so. To tell them apart, let 4 psi out of one rear tire while parked, drive on briefly, then fill it again |
+| D6 | Track, XDRIVE (EST), pulling away on a straight | A share in front that rises and falls; `--` with little torque |
+
+## E. Afterwards
 
 On the phone, open Redline's page and its log, and save it. It says which
 readings the car gave, not their values. Bring back the log, the photos and

@@ -54,7 +54,8 @@ bool Screen::build_daily2(lv_obj_t* page) {
   const int from = CenterState::kLeftEdge, to = CenterState::kRightEdge, half = kMidW / 2;
   t.outside = put(page, kSmall, kMuted, "", kLeft, from + 8, 24);
   t.clock = put(page, kSmall, kMuted, "", kRight, to - 8, 24);
-  notes_[kDailyTwo] = put(page, kTiny, kYellow, "", kMiddle, from + half, 26);
+  notes_[kDailyTwo] = put(page, kTiny, kYellow, "", kMiddle, from + (look_.drive_modes ? 272 : half), 26);
+  modes_[kDailyTwo].build(page, kMiddle, from + (look_.drive_modes ? 160 : half), 18);
   lv_obj_t* card = t.card = make_card(page, from, kMidY, kMidW, kMidH);
   lv_obj_set_style_bg_color(card, lv_color_hex(0x0b1322), 0);
   lv_obj_set_style_bg_grad_color(card, lv_color_hex(kPage), 0);
@@ -85,10 +86,7 @@ bool Screen::build_daily2(lv_obj_t* page) {
 
   view = t.views[kTyreView];
   caption(view, look_.units.metric ? "COLD TARGET, BAR" : "COLD TARGET, PSI", kLeft, 24, 22);
-  char target[12];
-  snprintf(target, sizeof(target), look_.units.metric ? "%.1f" : "%.0f",
-           static_cast<double>(to_display(kTyre, look_.tyre_bar, look_.units)));
-  put(view, kTiny, kText, target, kRight, kMidW - 24, 22);
+  t.target = put(view, kTiny, kText, "", kRight, kMidW - 24, 22);
   t.car.build(view, (kMidW - 91) / 2, 82, false, look_.car);
   for (int i = 0; i < 4; ++i) {
     const bool on_right = i & 1;
@@ -277,14 +275,24 @@ void Screen::update_daily2(const Readings& r, const CenterState& center, uint64_
       show_value(t.big_speed, kSpeed, speed, false, units);
       if (look_.second_speed) show_value(t.big_other, kSpeed, speed, true, other);
       break;
-    case kTyreView:
+    case kTyreView: {
       update_car(t.car, r, 0, 0, now_ms);
+      // One for the car, or the front's and the rear's.
+      char ends[2][8];
+      for (int i = 0; i < 2; ++i) {
+        const Reading target = {true, tyre_target(r, i * 2)};
+        format_reading(ends[i], sizeof(ends[i]), kTyre, target, units);
+      }
+      const bool same = !strcmp(ends[0], ends[1]);
+      snprintf(text, sizeof(text), "%s%s%s", ends[0], same ? "" : " / ", same ? "" : ends[1]);
+      set_text(t.target, text);
       for (int i = 0; i < 4; ++i) {
         show_value(t.tyres[i].bar, static_cast<Channel>(kTyre + i), r.at[kTyre + i], false, units);
         set_color(t.tyres[i].bar, tyre_color(r, i, kText));
         show_value(t.tyres[i].degrees, static_cast<Channel>(kTyreTemp + i), r.at[kTyreTemp + i], true, units);
       }
       break;
+    }
     case kTempView:
       for (int i = 0; i < 3; ++i) update_temperature(t.temps[i], r);
       update_air(t.air, r);

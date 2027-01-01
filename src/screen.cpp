@@ -117,9 +117,14 @@ void Screen::update_air(Temperature air[2], const Readings& r) {
   }
 }
 
+float Screen::tyre_target(const Readings& r, int wheel) const {
+  const Reading& own = r.at[kTyreTarget + wheel];
+  return look_.car_targets && own.ok ? own.value : wheel < 2 ? look_.tyre_bar : look_.tyre_rear_bar;
+}
+
 uint32_t Screen::tyre_color(const Readings& r, int wheel, uint32_t normal) const {
   const Reading& tyre = r.at[kTyre + wheel];
-  return tyre.ok ? level_color(tyre_level(tyre.value, look_.tyre_bar), normal) : normal;
+  return tyre.ok ? level_color(tyre_level(tyre.value, tyre_target(r, wheel)), normal) : normal;
 }
 
 void Screen::update_car(CarView& car, const Readings& r, float steer, float angle, uint64_t now_ms) {
@@ -221,6 +226,7 @@ void Screen::build_daily(lv_obj_t* page) {
   speed_ = put(dial, kGiant, kText, "--", kMiddle, size / 2, 142);
   put(dial, kMedium, kMuted, unit_name(kSpeed, look_.units), kMiddle, size / 2, 254);
   speed_other_ = put(dial, kMedium, kText, "", kMiddle, size / 2, 326);
+  modes_[kDaily].build(dial, kMiddle, size / 2, 366);
   outside_ = put(middle, kTiny, kMuted, "", kLeft, 20, 22);
 
   lv_obj_t* tyres = make_card(page, 888, 16, side, 272);
@@ -350,6 +356,7 @@ bool Screen::build_sport(lv_obj_t* page) {
   lv_obj_t* rpm = make_card(page, 16, y, 280, h);
   caption(rpm, "RPM", kLeft, 20, 20);
   sport_rpm_ = put(rpm, kFigures, kText, "--", kMiddle, 140, number);
+  modes_[kSport].build(rpm, kMiddle, 122, 14);
   sport_call_ = caption(rpm, "", kRight, 260, 20);
   set_color(sport_call_, kRed);
   lv_obj_t* speed = make_card(page, 312, y, 224, h);
@@ -422,6 +429,7 @@ bool Screen::build_plus(lv_obj_t* page) {
   build_rpm_scale(page, plus_bar_, kSmall, 16, 114);
   plus_rpm_ = put(page, kLarge, kText, "--", kLeft, 18, 32);
   notes_[kSportPlus] = put(page, kTiny, kYellow, "", kLeft, 130, 43);
+  modes_[kSportPlus].build(page, kLeft, 230, 34);
 
   const int y = 138, h = 326;
   lv_obj_t* left = make_card(page, 16, y, 300, h);
@@ -494,7 +502,7 @@ void Screen::update_plus(const Readings& r, uint64_t now_ms) {
   show_value(plus_power_, kPower, r.at[kPower]);
   show_best(plus_best_torque_, kTorque, curve_.best_nm(), curve_.best_nm_rpm());
   show_best(plus_best_power_, kPower, curve_.best_kw(), curve_.best_kw_rpm());
-  graph_.update(curve_, rpm, torque, units, power_top(look_.engine, look_.tune, units));
+  graph_.update(curve_, rpm, torque, units, power_top(look_.engine, look_.tune, look_.peak_hp, units));
   set_text(plus_empty_, curve_.best_nm() > 0 ? "" : torque.ok ? "DRAWN AS YOU DRIVE" : "NO TORQUE READING");
 
   update_air(plus_air_, r);
@@ -517,6 +525,7 @@ bool Screen::build_track(lv_obj_t* page) {
   // In the room over the low end of the rising bar.
   track_rpm_ = put(page, kLarge, kText, "--", kLeft, 14, 32);
   notes_[kTrackDay] = put(page, kTiny, kYellow, "", kLeft, 126, 43);
+  modes_[kTrackDay].build(page, kLeft, 226, 34);
 
   const int y = 148, h = 324;
   // On the left what the car does: gear and speed, torque and power, boost.
@@ -796,7 +805,7 @@ bool Screen::show(nbt::ui::Window& window, Page page, const Readings& readings, 
                      look.second_speed != look_.second_speed || look.shift != look_.shift ||
                      look.redline != look_.redline || look.tune != look_.tune ||
                      look.engine.boost_step != look_.engine.boost_step ||
-                     fabsf(look.boost_alert - look_.boost_alert) > 0.1f || !(look.car == look_.car);
+                     look.drive_modes != look_.drive_modes || fabsf(look.boost_alert - look_.boost_alert) > 0.1f || !(look.car == look_.car);
   look_ = look;
   if (rebound || other || !built_) {
     page_ = page;
@@ -831,6 +840,8 @@ bool Screen::show(nbt::ui::Window& window, Page page, const Readings& readings, 
   if (page == kTrackDay) update_track(readings, now_ms);
   if (page == kGt) update_gt(readings, options, now_ms);
   set_text(notes_[page], note);
+  static const Reading kNoMode = {false, 0};
+  modes_[page].update(look.drive_modes ? readings.at[kDriveMode] : kNoMode);
   const GearText* const gears[kPages] = {&daily_gear_, &two_.gear, &sport_gear_, &plus_gear_, &track_gear_, &gt_.gear};
   moving_ = gears[page]->moving(now_ms) ||
             (page == kDailyTwo && (two_.speed_dial.moving() || two_.rpm_dial.moving())) ||

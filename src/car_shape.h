@@ -12,6 +12,7 @@ extern "C" {
 
 struct car_shape {
   const lv_image_dsc_t *large, *small;
+  const lv_image_dsc_t *rear_tyre_large, *rear_tyre_small; /* wider than the front ones on some cars */
   float front, rear, side; /* the axles' y; the tyres' distance from the middle */
 };
 /* In the order of supra::Body (car.hpp). */

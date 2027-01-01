@@ -59,6 +59,22 @@ Text caption(lv_obj_t* parent, const char* value, Side side, int x, int y);
 /* A number and its small grey unit on one line; `side`: kLeft or kRight. */
 Value put_value(lv_obj_t* parent, const lv_font_t* font, const char* unit, Side side, int x, int y);
 
+/* The driving mode in a small frame of its colour; nothing while the car tells
+ * none. */
+class ModeBadge {
+ public:
+  enum { kHigh = 24 };
+  /* `x`: its left end or its middle; `y`: its top. */
+  void build(lv_obj_t* parent, Side side, int x, int y);
+  void update(const Reading& mode);
+
+ private:
+  lv_obj_t* box_;
+  Text text_;
+  Side side_;
+  int x_, mode_;
+};
+
 /* The gear: a new one slides into place, from below when shifting up, and
  * goes from blue to white. */
 class GearText {

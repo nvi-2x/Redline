@@ -71,6 +71,10 @@ const Model kModels[] = {
 /* A car that is not in the list. */
 const Model kUnknown = {"", kBodySedan, 'x', 2.81f, 15, 60, 6500, 7000, 35};
 
+/* The M550i xDrive as sold from 2017 to 2019: BMW's data sheet (docs/limits.md),
+ * but for the redline. 35 psi in front, 41 behind on its 19 inch wheels. */
+const Model kM550i = {"G30", kBodyM550i, 'a', 2.975f, 16.3f, 68, 6000, 6500, 35};
+
 /* Engines of their own; the others are kUsual's by their cylinders. */
 const struct {
   char code[4];
@@ -79,7 +83,7 @@ const struct {
 } kEngines[] = {
     {"J29", 6, {500, 285, 0}}, {"J29", 4, {400, 190, 0}}, {"F87", 6, {465, 272, 0}}, {"F80", 6, {550, 317, 1}},
     {"F82", 6, {550, 317, 1}}, {"F83", 6, {550, 317, 1}}, {"F90", 8, {750, 441, 2}}, {"F85", 8, {750, 423, 2}},
-    {"F86", 8, {750, 423, 2}}, {"F97", 6, {600, 353, 1}}, {"F98", 6, {600, 353, 1}},
+    {"F86", 8, {750, 423, 2}}, {"G30", 8, {650, 340, 1}}, {"F97", 6, {600, 353, 1}}, {"F98", 6, {600, 353, 1}},
 };
 const struct {
   int cylinders;
@@ -95,7 +99,7 @@ const struct {
 const Choice kChoices[] = {
     {"supra", "J29", 6}, {"1series", "F20", 4}, {"2series", "F22", 4}, {"m2", "F87", 6},
     {"3series", "F30", 4}, {"3wagon", "F31", 4}, {"4series", "F32", 4}, {"m4", "F82", 6},
-    {"5series", "G30", 6}, {"m5", "F90", 8}, {"7series", "G11", 6}, {"x1", "F48", 4},
+    {"5series", "G30", 6}, {"m550i", "G30", 8}, {"m5", "F90", 8}, {"7series", "G11", 6}, {"x1", "F48", 4},
     {"x3", "G01", 4}, {"x5", "F15", 6}, {"mini", "F56", 3},
 };
 
@@ -111,6 +115,39 @@ const Model& model_of(const char* text) {
   return kUnknown;
 }
 
+const Model& variant_of(const Model& model, int cylinders) {
+  return cylinders == 8 && !strcmp(model.code, kM550i.code) ? kM550i : model;
+}
+
+const Model* model_of_vin(const char* vin, size_t size) {
+  // docs/limits.md, "Which car". Its 530e and later years are not listed there.
+  static const char kG30[][4] = {"JA5", "JA7", "JB3", "JB5", "JC3", "JC5", "JC9", "JD1", "JD3", "JD9", "JE3", "JE5", "JE7"};
+  if (size != 17 || strncmp(vin, "WBA", 3) != 0) return NULL;
+  if (!strncmp(vin + 3, "JB9", 3)) return &kM550i;
+  for (size_t i = 0; i < sizeof(kG30) / sizeof(kG30[0]); ++i)
+    if (!strncmp(vin + 3, kG30[i], 3)) return &model_of("G30");
+  return NULL;
+}
+
+const char* choice_key(const Model& model) {
+  for (size_t i = 0; i < sizeof(kChoices) / sizeof(kChoices[0]); ++i)
+    if (&variant_of(model_of(kChoices[i].code), kChoices[i].cylinders) == &model) return kChoices[i].key;
+  return NULL;
+}
+
+const char* model_name(const Model& model) { return &model == &kM550i ? "M550i" : model.code; }
+
+int rear_psi_more(const Model& model) { return &model == &kM550i ? 6 : 0; }
+
+bool has_tyre_targets(const Model& model) {
+  static const char* const kCodes[] = {"G30", "G31", "G11", "G12"};
+  for (size_t i = 0; i < sizeof(kCodes) / sizeof(kCodes[0]); ++i)
+    if (!strcmp(model.code, kCodes[i])) return true;
+  return false;
+}
+
+bool has_drive_modes(const Model& model) { return !strcmp(model.code, "G30"); }
+
 const Choice* choice_of(const char* key) {
   for (size_t i = 0; i < sizeof(kChoices) / sizeof(kChoices[0]); ++i)
     if (!strcmp(key, kChoices[i].key)) return &kChoices[i];
@@ -122,12 +159,12 @@ bool operator==(const CarLook& a, const CarLook& b) {
          a.cylinders == b.cylinders;
 }
 
-/* iDrive's own number is not asked for: its list of names is full. */
 int usual_cylinders(const Model& model) {
-  for (size_t i = 0; i < sizeof(kEngines) / sizeof(kEngines[0]); ++i)
-    if (!strcmp(kEngines[i].code, model.code)) return kEngines[i].cylinders;
+  if (&model == &kM550i) return 8;
   for (size_t i = 0; i < sizeof(kChoices) / sizeof(kChoices[0]); ++i)
     if (!strcmp(kChoices[i].code, model.code)) return kChoices[i].cylinders;
+  for (size_t i = 0; i < sizeof(kEngines) / sizeof(kEngines[0]); ++i)
+    if (!strcmp(kEngines[i].code, model.code)) return kEngines[i].cylinders;
   return 4;
 }
 
@@ -152,7 +189,7 @@ Engine engine_of(const Model& model, int cylinders, bool diesel) {
 }
 
 const char* body_name(Body body) {
-  static const char* const kNames[kBodies] = {"Supra", "hatchback", "coupe", "sedan", "wagon", "SUV"};
+  static const char* const kNames[kBodies] = {"Supra", "hatchback", "coupe", "sedan", "wagon", "SUV", "M550i"};
   return kNames[body];
 }
 

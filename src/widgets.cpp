@@ -132,6 +132,39 @@ Value put_value(lv_obj_t* parent, const lv_font_t* font, const char* unit, Side 
   return value;
 }
 
+// --- ModeBadge ---
+
+void ModeBadge::build(lv_obj_t* parent, Side side, int x, int y) {
+  side_ = side, x_ = x, mode_ = 0;
+  box_ = make_box(parent, x, y, 10, kHigh, kPage, kHigh / 2);
+  lv_obj_set_style_bg_opa(box_, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(box_, 1, 0);
+  text_ = put(box_, kTiny, kText, "", kLeft, 11, (kHigh - kTiny->cap_height) / 2 - 1);
+  lv_obj_set_hidden(box_, true);
+}
+
+void ModeBadge::update(const Reading& reading) {
+  const int mode = reading.ok ? static_cast<int>(reading.value) : 0;
+  if (mode == mode_) return;
+  mode_ = mode;
+  lv_obj_set_hidden(box_, !mode);
+  if (!mode) return;
+  char number[16];
+  snprintf(number, sizeof(number), "MODE %d", mode);  // told by the car, but not known here
+  const char* const name = drive_mode_name(mode) ? drive_mode_name(mode) : number;
+  const uint32_t color = !strncmp(name, "SPORT+", 6) ? kRed
+                         : !strncmp(name, "SPORT", 5) ? kOrange
+                         : !strncmp(name, "ECO", 3)   ? kBlue
+                                                      : kText;
+  set_text(text_, name);
+  set_color(text_, color);
+  lv_obj_set_style_border_color(box_, lv_color_hex(color), 0);
+  lv_obj_update_layout(text_.label);
+  const int wide = lv_obj_get_width(text_.label) + 24;  // with its frame
+  lv_obj_set_width(box_, wide);
+  lv_obj_set_x(box_, side_ == kMiddle ? x_ - wide / 2 : x_);
+}
+
 // --- GearText ---
 
 void GearText::build(const Text& text) {
@@ -512,7 +545,8 @@ lv_obj_t* CarView::part(lv_obj_t* parent, float x, float y, float w, float h, in
 void CarView::build(lv_obj_t* parent, int x, int y, bool large, const CarLook& look) {
   const car_shape& shape = car_shapes[look.body];
   const lv_image_dsc_t* const car = large ? shape.large : shape.small;
-  const lv_image_dsc_t* const tyre = large ? &tyre_image_large : &tyre_image_small;
+  const lv_image_dsc_t* const tyres[2] = {large ? &tyre_image_large : &tyre_image_small,
+                                          large ? shape.rear_tyre_large : shape.rear_tyre_small};
   x_ = x, y_ = y, degrees_ = 0, engine_ = NULL, gearbox_count_ = shaft_count_ = 0;
   scale_ = static_cast<float>(car->header.w) / 200.0f;
   engine_color_ = gearbox_color_ = shaft_color_ = kDim;
@@ -562,6 +596,7 @@ void CarView::build(lv_obj_t* parent, int x, int y, bool large, const CarLook& l
     lv_obj_set_style_bg_color(hole, lv_color_hex(0x0a0e14), 0);
   }
   for (int i = 0; i < 4; ++i) {
+    const lv_image_dsc_t* const tyre = tyres[i / 2];
     wheels_[i] = lv_image_create(parent);
     lv_image_set_src(wheels_[i], tyre);
     const float middle_x = (100 + (i & 1 ? shape.side : -shape.side)) * scale_;

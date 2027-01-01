@@ -3,7 +3,10 @@
  * chosen on the settings page here. An application cannot change NBT
  * Manager's own, so ours are kept in a file; of the two the newer change
  * counts: a value of ours goes once NBT Manager's differs from the one it was
- * chosen over. */
+ * chosen over.
+ *
+ * Each tune is a profile: the shift point, the redline, the peak power and the
+ * boost alert chosen while it was in force come back with it. */
 #ifndef SUPRA_DASH_OPTIONS_HPP
 #define SUPRA_DASH_OPTIONS_HPP
 
@@ -21,7 +24,7 @@ enum Page { kDaily, kDailyTwo, kSport, kSportPlus, kTrackDay, kGt, kPages };
 enum { kScreens = kPages };
 
 enum Option {
-  kShiftRpm, kRedline, kShiftLight, kTune, kBoostAlert, kTirePsi,
+  kShiftRpm, kRedline, kShiftLight, kTune, kPeakPower, kBoostAlert, kTirePsi,
   kSpeedIn, kSpeedToo, kOtherUnits, kFirstScreen, kCarIs, kDriveIs, kSource, kDebugLog,
   kOnPage,  // those before it are on the settings page
   kCenter = kOnPage,  // what the second daily screen's middle shows
@@ -32,17 +35,23 @@ enum Option {
 
 class Options {
  public:
-  enum { kValueMax = nbt::app::kSettingValueMax, kFileMax = 860 };
+  enum { kValueMax = nbt::app::kSettingValueMax, kFileMax = 1200 };
   Options();
 
   /* NBT Manager's values, at the start and whenever they change. */
   void manager(const nbt::app::Settings& settings);
   /* What `option` is on this car while nobody has chosen another. */
   void car_standard(Option option, int value);
-  /* What "automatic" found, for the settings page: the model's code or "". */
-  void car_found(const char* code);
+  /* What "automatic" found, for the settings page: the model's name or "". */
+  void car_found(const char* name);
   const char* get(Option option) const;
   void set(Option option, const char* value);
+  /* The car found the last time (car.hpp, choice_key()), so that the next start
+   * draws it at once; "": none. True when that is news, to be saved. */
+  const char* last_found() const { return last_found_; }
+  bool remember_found(const char* key);
+  /* Somebody chose it, here or in NBT Manager: it is not just the car's standard. */
+  bool chosen(Option option) const;
 
   /* Our values as the file's text; its length. A text that is not ours
    * changes nothing; a line that is not is left out. */
@@ -77,7 +86,12 @@ class Options {
 
  private:
   void drop_old();
-  char found_[20];
+  /* The values of the tune now in force, those of the one before put away. */
+  void follow_tune();
+  enum { kProfiles = 5, kKept = 4 };  // the tunes; what each keeps (kProfile in options.cpp)
+  int tune_;  // whose values `ours_` holds
+  char kept_[kProfiles][kKept][kValueMax + 1];  // "": none; of `tune_` out of date
+  char found_[20], last_found_[kValueMax + 1];
   const char* base(int i) const;  // without ours
   char manager_[kOptions][kValueMax + 1];
   char car_[kOptions][kValueMax + 1];   // "": as the package says

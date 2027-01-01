@@ -155,10 +155,11 @@ namespace {
 /* A car of the settings page in the simulated lap. */
 DemoCar demo_in(const char* key, Tune tune, DriveChoice drive = kDriveAuto, bool diesel = false) {
   const Choice& choice = *choice_of(key);
-  const Model& m = model_of(choice.code);
+  const Model& m = variant_of(model_of(choice.code), choice.cylinders);
   const CarLook look = look_of(m, drive, false, choice.cylinders);
-  const DemoCar car = {engine_of(m, choice.cylinders, diesel), tune, diesel ? kDieselRedline : m.redline, m.wheelbase,
+  const DemoCar car = {engine_of(m, choice.cylinders, diesel), tune, 0, diesel ? kDieselRedline : m.redline, m.wheelbase,
                        m.steering, static_cast<float>(m.tank), static_cast<float>(m.tyre_psi) * kBarPerPsi,
+                       static_cast<float>(m.tyre_psi + rear_psi_more(m)) * kBarPerPsi,
                        look.across, look.front, look.rear};
   return car;
 }
@@ -180,14 +181,14 @@ void lap(const char* key, const DemoCar& car) {
     if (wheel_slip(r, slip))
       for (int i = 0; i < 4; ++i) spun[i / 2] = fmaxf(spun[i / 2], slip[i]);
     check(r.at[kFuel].value < car.tank && r.at[kFuel].value > car.tank / 2, key);
-    for (int i = 0; i < 4; ++i) check(fabsf(r.at[kTyre + i].value - car.tyre_bar) < 0.5f, key);
+    for (int i = 0; i < 4; ++i) check(fabsf(r.at[kTyre + i].value - (i < 2 ? car.tyre_bar : car.tyre_rear_bar)) < 0.5f, key);
   }
   const float redline = static_cast<float>(car.redline);
   check(most_rpm > redline * 0.95f && most_rpm <= redline, key);
   check(most_boost <= boost_high(car.engine, car.tune) && most_boost > boost_high(car.engine, car.tune) / 2, key);
   for (int metric = 0; metric < 2; ++metric) {
     const Units units = {true, metric == 1};
-    const float top = static_cast<float>(power_top(car.engine, car.tune, units));
+    const float top = static_cast<float>(power_top(car.engine, car.tune, car.peak_hp, units));
     const float best = fmaxf(to_display(kTorque, most_nm, units), to_display(kPower, most_kw, units));
     check(best <= top && best > top * 0.4f, key);
   }
@@ -214,13 +215,20 @@ void every_car() {
     }
   }
   const Units imperial = {true, false}, metric = {false, true};
-  static const int kTops[4][2] = {{500, 600}, {600, 800}, {600, 800}, {1000, 1400}};
+  static const int kTops[kTunes][2] = {{500, 600}, {600, 800}, {600, 800}, {800, 1100}, {1000, 1400}};
   for (int tune = kStock; tune <= kBigTurbo; ++tune) {
     const DemoCar own = demo_in("supra", static_cast<Tune>(tune));
-    check(power_top(own.engine, own.tune, imperial) == kTops[tune][0] &&
-              power_top(own.engine, own.tune, metric) == kTops[tune][1], "the Supra's graph as it was");
+    check(power_top(own.engine, own.tune, 0, imperial) == kTops[tune][0] &&
+              power_top(own.engine, own.tune, 0, metric) == kTops[tune][1], "the Supra's graph as it was");
   }
   check(boost_high(demo_in("supra", kStock).engine, kStock) == 138, "the Supra's boost gauge as it was");
+  // A tuned M550i: the driver's own figure, not the tune's usual one.
+  DemoCar tuned = demo_in("m550i", kStage3);
+  tuned.peak_hp = 850;
+  lap("m550i", tuned);
+  const Peak peak = peak_of(tuned.engine, tuned.tune, 850);
+  check(fabsf(to_display(kPower, peak.kw, imperial) - 850) < 1 && fabsf(peak.nm - 1212) < 2, "850 hp");
+  check(power_top(tuned.engine, kStage3, 850, imperial) == 1000 && fabsf(boost_high(tuned.engine, kStage3) - 275.8f) < 0.1f, "its gauges");
 }
 
 }  // namespace
@@ -315,6 +323,24 @@ int main() {
     check(job_decode(kJobTyre + 2, tyre, sizeof(tyre), v) == 2 && close_to(v[0], 2.62f) && v[1] == 31, "a tyre");
     tyre[8] = 0x9C, tyre[9] = 0x18, tyre[10] = 127;
     check(!job_decode(kJobTyre + 2, tyre, sizeof(tyre), v), "a tyre asleep");
+    // Records of a 2018 5 Series (OBDb, tests of BMW-5-Series): FL and RR.
+    uint8_t g30[] = {0x62, 0xDC, 0x98, 0x51, 0xAC, 0x21, 0x95, 0x00, 0x09, 0xAC, 0x3C, 0x09, 0x60, 0xB1,
+                     0xE8, 0x5D, 0x00, 0x3B, 0x00, 0x01, 0xFF, 0x00, 0x00, 0xFF, 0x05, 0x03, 0x00};
+    check(job_decode(kJobTyre, g30, sizeof(g30), v) == 3 && close_to(v[0], 2.476f) && close_to(v[1], 15.56f) && close_to(v[2], 2.4f),
+          "a G30's tyre, and what it should have");
+    const uint8_t behind[] = {0x62, 0xDC, 0x9B, 0x51, 0xAB, 0x20, 0xF0, 0x02, 0x0A, 0x35, 0x35, 0x0A, 0xF0, 0xA1,
+                              0x48, 0x5D, 0x00, 0x36, 0x00, 0x01, 0xFF, 0x00, 0x00, 0xFF, 0x05, 0x03, 0x00};
+    check(job_decode(kJobTyre + 3, behind, sizeof(behind), v) == 3 && close_to(v[0], 2.613f) && close_to(v[2], 2.8f), "one behind has more");
+    g30[11] = g30[12] = 0xFF;
+    check(job_decode(kJobTyre, g30, sizeof(g30), v) == 2, "no target");
+    g30[8] = 0x18, g30[9] = 0x9C, g30[10] = 0xFF;
+    check(!job_decode(kJobTyre, g30, sizeof(g30), v), "a G30's tyre asleep");
+    const uint8_t pull[] = {0x62, 0xDB, 0x32, 0x08, 0x22, 0x00, 0x02, 0x08, 0x4C, 0x00, 0x20};
+    check(job_decode(kJobFrontTorqueG, pull, sizeof(pull), v) == 1 && close_to(v[0], 520.5f), "a G30's front axle");
+    const uint8_t coast[] = {0x62, 0xDB, 0x32, 0xFF, 0xF7, 0x00, 0x02, 0x00, 0x00, 0x00, 0x20};
+    check(job_decode(kJobFrontTorqueG, coast, sizeof(coast), v) == 1 && close_to(v[0], -2.25f), "below zero");
+    const uint8_t none[] = {0x62, 0xDB, 0x32, 0xFF, 0xF7, 0x00, 0x0C, 0x00, 0x00, 0x00, 0x20};
+    check(!job_decode(kJobFrontTorqueG, none, sizeof(none), v), "no valid signal");
     const uint8_t oil[] = {0x62, 0xDA, 0x12, 0x00, 0x86};
     check(job_decode(kJobGearboxOld, oil, sizeof(oil), v) == 1 && v[0] == 86, "gearbox oil");
     for (int job = 0; job < kJobs; ++job) {
@@ -400,6 +426,24 @@ int main() {
           "the driver's choice first");
     check(usual_cylinders(model_of("J29-NBTEvo-0319")) == 6 && usual_cylinders(model_of("F90")) == 8 &&
               usual_cylinders(model_of("F56")) == 3 && usual_cylinders(model_of("Z99")) == 4, "cylinders");
+    const Model &g30 = model_of("G30-NBTEvo-0318"), &m550i = variant_of(g30, 8);
+    check(&variant_of(g30, 6) == &g30 && &variant_of(model_of("F90"), 8) == &model_of("F90"), "only a G30 with eight cylinders");
+    check(!strcmp(model_name(m550i), "M550i") && !strcmp(model_name(g30), "G30") && m550i.body == kBodyM550i, "the M550i");
+    check(usual_cylinders(g30) == 6 && usual_cylinders(m550i) == 8 && rear_psi_more(m550i) == 6 && !rear_psi_more(g30), "its own figures");
+    const CarLook eight = look_of(m550i, kDriveAuto, false, 0);
+    check(eight.front && eight.rear && eight.cylinders == 8 && engine_of(m550i, 8, false).nm == 650 && engine_of(g30, 6, false).nm == 450,
+          "always xDrive, a V8");
+    // Made-up numbers in the form of a VIN.
+    check(model_of_vin("WBAJB9C50J0000000", 17) == &m550i && model_of_vin("WBAJB910000000000", 17) == &m550i, "an M550i by its VIN");
+    check(model_of_vin("WBAJE7C50J0000000", 17) == &g30 && model_of_vin("WBAJA5C50J0000000", 17) == &g30, "another G30");
+    check(!model_of_vin("WBAXX9C50J0000000", 17) && !model_of_vin("WBSJB9C50J0000000", 17) && !model_of_vin("WBAJB9C50J000000", 16) &&
+              !model_of_vin("", 0), "none it knows");
+    check(!strcmp(choice_key(m550i), "m550i") && !strcmp(choice_key(g30), "5series") && !choice_key(model_of("F10")), "how it is remembered");
+    check(has_drive_modes(m550i) && !has_drive_modes(model_of("J29")) && has_tyre_targets(m550i) && !has_tyre_targets(model_of("F30")),
+          "what only it tells");
+    check(!strcmp(drive_mode_name(1), "SPORT") && !strcmp(drive_mode_name(2), "SPORT+") && !strcmp(drive_mode_name(4), "COMFORT") &&
+              !strcmp(drive_mode_name(7), "ECO PRO") && !drive_mode_name(5), "driving modes");
+    check(!plausible(kDriveMode, -1) && !plausible(kDriveMode, 63) && plausible(kDriveMode, 9), "no driving mode");
     // Every car on the settings page is a known one, and fits its row.
     char value[Options::kValueMax + 1] = "auto", next[Options::kValueMax + 1];
     int cars = 0;
@@ -410,7 +454,7 @@ int main() {
       const Choice* const choice = choice_of(value);
       check(choice && model_of(choice->code).code[0] && strlen(Options::name(kCarIs, value)) <= 17, value);
     }
-    check(cars == 15 && !choice_of("auto"), "all the cars");
+    check(cars == 16 && !choice_of("auto"), "all the cars");
     Options found;
     found.car_found("J29");
     check(!strcmp(found.found(), "Auto (J29)"), "the car found, by name");
@@ -558,6 +602,38 @@ int main() {
   }
 
   {
+    // Each tune is a profile with its own shift point, redline, power and alert.
+    Options options, again;
+    options.set(kShiftRpm, "6000");
+    options.set(kTune, "stage3");
+    check(!strcmp(options.get(kShiftRpm), "6500") && !strcmp(options.get(kPeakPower), "auto"), "a new profile begins with the standards");
+    options.set(kPeakPower, "850");
+    options.set(kShiftRpm, "6800");
+    options.set(kBoostAlert, "34");
+    options.set(kTirePsi, "36");
+    char text[Options::kFileMax];
+    check(options.write(text, sizeof(text)) > 0, "profiles written");
+    again.parse(text);
+    for (int i = 0; i < 2; ++i) {
+      Options& o = i ? again : options;
+      check(!strcmp(o.get(kTune), "stage3") && !strcmp(o.get(kPeakPower), "850") && !strcmp(o.get(kShiftRpm), "6800"), "stage 3's");
+      o.set(kTune, "stock");
+      check(!strcmp(o.get(kShiftRpm), "6000") && !strcmp(o.get(kPeakPower), "auto") && !strcmp(o.get(kBoostAlert), "off"), "stock's again");
+      check(!strcmp(o.get(kTirePsi), "36"), "the tires are no tune's");
+      o.set(kTune, "stage3");
+      check(!strcmp(o.get(kPeakPower), "850") && !strcmp(o.get(kBoostAlert), "34"), "and stage 3's");
+    }
+    check(!*options.last_found() && options.remember_found("m550i") && !options.remember_found("m550i") && !options.remember_found(NULL), "a car found");
+    check(options.write(text, sizeof(text)) > 0, "written");
+    again.parse(text);
+    check(!strcmp(again.last_found(), "m550i"), "and known the next time");
+    again.parse("SUPRADASH1\nfound zeppelin car\nfound auto car\n");
+    check(!strcmp(again.last_found(), "m550i"), "no such car");
+    again.parse("SUPRADASH1\nstage3_9 5 kept\nstage3_ 5 kept\nstage3_0 99 kept\nprofile stage9 now\n");
+    check(!strcmp(again.get(kPeakPower), "850"), "a damaged file changes nothing");
+  }
+
+  {
     // Grip: a wheel that spins, one that locks, and a bend, which is neither.
     Readings r;
     memset(&r, 0, sizeof(r));
@@ -578,15 +654,15 @@ int main() {
     check(tyre_heat_color(-10) == 0x3b9dff && tyre_heat_color(65) == 0x3ddc84 && tyre_heat_color(150) == 0xff453a, "a tyre's colours");
     check((tyre_heat_color(35) & 0xff) > (tyre_heat_color(55) & 0xff), "they change without steps");
 
-    Lamps lamps = {false, false, Lamps::kLightsUnknown, Lamps::kTractionUnknown, false, {1, 0, 1, 2, 1}};
+    Lamps lamps = {false, false, Lamps::kLightsUnknown, Lamps::kTractionUnknown, {1, 0, 1, 2}};
     lamps_of(2, &lamps);
-    check(lamps.left && !lamps.right && lamps.lights == Lamps::kLightsLow && lamps.traction == Lamps::kTractionOn && !lamps.parked, "lamps");
-    lamps.raw[0] = 3, lamps.raw[1] = 1, lamps.raw[3] = 0, lamps.raw[4] = 2;
+    check(lamps.left && !lamps.right && lamps.lights == Lamps::kLightsLow && lamps.traction == Lamps::kTractionOn, "lamps");
+    lamps.raw[0] = 3, lamps.raw[1] = 1, lamps.raw[3] = 0;
     lamps_of(2, &lamps);
-    check(lamps.left && lamps.right && lamps.lights == Lamps::kLightsHigh && lamps.traction == Lamps::kTractionOff && lamps.parked, "changed");
+    check(lamps.left && lamps.right && lamps.lights == Lamps::kLightsHigh && lamps.traction == Lamps::kTractionOff, "changed");
     for (int i = 0; i < Lamps::kRaw; ++i) lamps.raw[i] = -1;
     lamps_of(-1, &lamps);
-    check(!lamps.left && !lamps.parked && lamps.lights == Lamps::kLightsUnknown && lamps.traction == Lamps::kTractionUnknown, "no lamps");
+    check(!lamps.left && lamps.lights == Lamps::kLightsUnknown && lamps.traction == Lamps::kTractionUnknown, "no lamps");
 
     float value[4];
     const uint8_t pedal[] = {0x41, 0x5A, 0xFF}, lever[] = {0x62, 0xDA, 0x27, 0x00, 0x04, 0x00, 0x06, 0x00, 0x00},

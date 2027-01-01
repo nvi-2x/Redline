@@ -35,7 +35,8 @@ const Source kSources[kChannels] = {
     {"driving.acceleration", "lateral", "lateral g", -30, 30},
     {"driving.acceleration", "longitudinal", "longitudinal g", -30, 30},
     {"driving.steeringWheel", "angle", "steering", -1000, 1000},
-    {NULL, NULL, "torque", -500, 1500},
+    {"driving.mode35up", "mode", "drive mode", 1, 15},
+    {NULL, NULL, "torque", -500, 2600},
     {NULL, NULL, "boost", -110, 400},
     {NULL, NULL, "power", -400, 1300},
     {NULL, NULL, "gearbox oil", -47, 200},
@@ -57,6 +58,10 @@ const Source kSources[kChannels] = {
     {NULL, NULL, "tyre temperature FR", -50, 126},
     {NULL, NULL, "tyre temperature RL", -50, 126},
     {NULL, NULL, "tyre temperature RR", -50, 126},
+    {NULL, NULL, "tyre target FL", 1, 5},
+    {NULL, NULL, "tyre target FR", 1, 5},
+    {NULL, NULL, "tyre target RL", 1, 5},
+    {NULL, NULL, "tyre target RR", 1, 5},
 };
 
 void set(Readings* out, int channel, float value) {
@@ -67,6 +72,7 @@ void set(Readings* out, int channel, float value) {
 /* The four-wheel channels by their first. */
 Channel kind(Channel channel) {
   if (channel == kFrontTorque) return kTorque;
+  if (channel >= kTyreTarget) return kTyre;
   if (channel >= kTyreTemp) return kTyreTemp;
   if (channel >= kTyre) return kTyre;
   return channel >= kWheel ? kWheel : channel;
@@ -104,6 +110,19 @@ bool plausible(Channel channel, double value) {
   return value >= kSources[channel].low && value <= kSources[channel].high;
 }
 
+/* As a G30's owner matched them to the switch (docs/limits.md). */
+const char* drive_mode_name(int mode) {
+  switch (mode) {
+    case 1: return "SPORT";
+    case 2: return "SPORT+";
+    case 3: return "SPORT IND";
+    case 4: return "COMFORT";
+    case 7: return "ECO PRO";
+    case 9: return "ECO IND";
+    default: return NULL;
+  }
+}
+
 bool gear_of(int code, float* gear) {
   if (code >= 1 && code <= 3) {
     *gear = static_cast<float>(1 - code);
@@ -121,12 +140,32 @@ const float kSupraNm = 500, kSupraKw = 285;
 }  // namespace
 
 float boost_high(const Engine& engine, Tune tune) {
-  static const float kHigh[] = {138, 172.4f, 206.8f, 275.8f, 344.7f, 413.7f};  // 20, 25, 30, 40, 50, 60 psi
-  return kHigh[tune + engine.boost_step];
+  static const float kHigh[3][kTunes] = {{138, 172.4f, 206.8f, 241.3f, 275.8f},      // 20, 25, 30, 35, 40 psi
+                                         {172.4f, 206.8f, 275.8f, 275.8f, 344.7f},   // 25, 30, 40, 40, 50
+                                         {206.8f, 275.8f, 344.7f, 344.7f, 413.7f}};  // 30, 40, 50, 50, 60
+  return kHigh[engine.boost_step][tune];
 }
 
-int power_top(const Engine& engine, Tune tune, Units units) {
-  static const int kImperial[] = {500, 600, 600, 1000}, kMetric[] = {600, 800, 800, 1400};
+Peak peak_of(const Engine& engine, Tune tune, int peak_hp) {
+  // The Supra's: near what Toyota (stock) and tuners (stages 1 and 2) name; the
+  // larger turbos are examples. Another engine's in proportion.
+  static const float kPeakNm[kTunes] = {500, 650, 675, 780, 880}, kPeakKw[kTunes] = {285, 356, 373, 448, 522};
+  const float nm = static_cast<float>(engine.nm), kw = static_cast<float>(engine.kw);
+  Peak peak = {kPeakNm[tune] * nm / kSupraNm, kPeakKw[tune] * kw / kSupraKw};
+  if (peak_hp > 0) {
+    peak.kw = static_cast<float>(peak_hp) / 1.341022f;
+    peak.nm = nm * peak.kw / kw;
+  }
+  return peak;
+}
+
+int power_top(const Engine& engine, Tune tune, int peak_hp, Units units) {
+  if (peak_hp > 0) {
+    const Peak peak = peak_of(engine, tune, peak_hp);
+    const float most = fmaxf(to_display(kTorque, peak.nm, units), to_display(kPower, peak.kw, units));
+    return static_cast<int>(ceilf(most * 1.1f / 100)) * 100;
+  }
+  static const int kImperial[kTunes] = {500, 600, 600, 800, 1000}, kMetric[kTunes] = {600, 800, 800, 1100, 1400};
   const float size = fmaxf(static_cast<float>(engine.nm) / kSupraNm, static_cast<float>(engine.kw) / kSupraKw);
   const float top = static_cast<float>(units.metric ? kMetric[tune] : kImperial[tune]) * size;
   return static_cast<int>(ceilf(top / 100 - 0.001f)) * 100;
@@ -217,14 +256,12 @@ void lamps_of(int first_dsc, Lamps* lamps) {
   lamps->traction = dsc < 0 || first_dsc < 0 ? Lamps::kTractionUnknown
                     : dsc == first_dsc       ? Lamps::kTractionOn
                                              : Lamps::kTractionOff;
-  lamps->parked = lamps->raw[4] == 2;  // 1: released
 }
 
 void read_lamps(const nbt::app::CarData& car, Lamps* out) {
   static const struct { const char *property, *key; } kLamps[Lamps::kRaw] = {
       {"controls.turnSignal", "turnSignal"}, {"controls.lights", "brights"},
-      {"controls.lights", "parking"}, {"driving.DSCActive", "DSCActive"},
-      {"driving.parkingBrake", "parkingBrake"}};
+      {"controls.lights", "parking"}, {"driving.DSCActive", "DSCActive"}};
   for (int i = 0; i < Lamps::kRaw; ++i) {
     char text[201];
     double number = 0;
@@ -291,6 +328,13 @@ bool Balance::update(const Readings& readings, float wheelbase, float steering, 
 
 const char* channel_name(Channel channel) { return kSources[channel].name; }
 
+int read_cylinders(const nbt::app::CarData& car) {
+  char text[201];
+  double number = 0;
+  if (!car.read("engine.info", text, sizeof(text), NULL) || !json_number(text, "numberOfCylinders", &number)) return 0;
+  return number >= 2 && number <= 16 ? static_cast<int>(number) : 0;
+}
+
 int read_car(const nbt::app::CarData& car, Readings* out) {
   int count = 0;
   for (int i = 0; i < kCarDataChannels; ++i) {
@@ -317,13 +361,9 @@ void add_power(Readings* out) {
 }
 
 void read_demo(uint64_t now_ms, const DemoCar& car, Readings* out) {
-  // The Supra's: near what Toyota (stock) and tuners (stages) name; the big
-  // turbo is an example. Another engine's in proportion.
-  static const float kPeakNm[] = {500, 650, 675, 880}, kPeakKw[] = {285, 356, 373, 522};
-  static const float kPeakBoost[] = {97, 138, 158, 220, 280, 340};
-  const float peak_nm = kPeakNm[car.tune] * static_cast<float>(car.engine.nm) / kSupraNm;
-  const float peak_kw = kPeakKw[car.tune] * static_cast<float>(car.engine.kw) / kSupraKw;
-  const float peak_boost = kPeakBoost[car.tune + car.engine.boost_step];
+  static const float kPeakBoost[3][kTunes] = {{97, 138, 158, 190, 220}, {138, 158, 220, 220, 280}, {158, 220, 280, 280, 340}};
+  const Peak peak = peak_of(car.engine, car.tune, car.peak_hp);
+  const float peak_nm = peak.nm, peak_kw = peak.kw, peak_boost = kPeakBoost[car.engine.boost_step][car.tune];
   const float revs = static_cast<float>(car.redline) / 7000;  // the lap is written for the Supra's 7000
   const bool all = car.front && car.rear, front_first = car.front && (car.across || !car.rear);
   // A 24 s lap: second to fourth gear, hard braking, a long bend. Over two
@@ -394,6 +434,8 @@ void read_demo(uint64_t now_ms, const DemoCar& car, Readings* out) {
   set(out, kGearbox, 50 + 65 * slow);
   set(out, kIntake, 24 + 20 * slow);
   set(out, kCharge, 30 + 50 * slow);
+  static const float kModes[] = {4, 1, 2, 7};  // a lap each: comfort, sport, sport+, eco pro
+  set(out, kDriveMode, kModes[now_ms / 24000 % 4]);
   set(out, kPedal, along < -9 ? 0 : 100 * load);
   set(out, kLever, now_ms % 48000 < 24000 ? kLeverDrive : kLeverManual);
   // One signal, then the other; the lights through their steps; the traction
@@ -402,7 +444,6 @@ void read_demo(uint64_t now_ms, const DemoCar& car, Readings* out) {
   out->lamps.raw[1] = now_ms % 36000 >= 24000;
   out->lamps.raw[2] = now_ms % 36000 >= 12000;
   out->lamps.raw[3] = now_ms % 48000 < 24000 ? 1 : 0;
-  out->lamps.raw[4] = t < 1.5f ? 2 : 1;
   lamps_of(1, &out->lamps);
   demo_route(now_ms, &out->route);
   for (int i = 0; i < 4; ++i) {
@@ -410,7 +451,9 @@ void read_demo(uint64_t now_ms, const DemoCar& car, Readings* out) {
     // The wheels that push most spin; with all four driven, less.
     const float slip = i < 2 && along < -9 ? (i == 0 && t > 13 && now_ms % 600 < 350 ? -0.16f : -0.05f) : (i < 2) == front_first ? spin * (all ? 0.4f : 1) : 0;
     set(out, kWheel + i, speed * (1 + turn + slip));
-    set(out, kTyre + i, car.tyre_bar - 0.07f + 0.32f * slow + 0.03f * static_cast<float>(i) - (i == 2 ? 0.35f * (1 - slow) : 0));
+    const float target = i < 2 ? car.tyre_bar : car.tyre_rear_bar;
+    set(out, kTyreTarget + i, target);
+    set(out, kTyre + i, target - 0.07f + 0.32f * slow + 0.03f * static_cast<float>(i) - (i == 2 ? 0.35f * (1 - slow) : 0));
     set(out, kTyreTemp + i, 28 + 68 * slow + 2 * static_cast<float>(i & 1) + 3 * static_cast<float>(i >> 1));
   }
 }

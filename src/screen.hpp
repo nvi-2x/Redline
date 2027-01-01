@@ -25,8 +25,11 @@ struct Look {
   bool second_speed;  // the other speed unit, small
   int shift, redline;  // rpm
   bool strobe;
-  float tyre_bar;  // the cold pressure the tyres should have
+  float tyre_bar, tyre_rear_bar;  // the cold pressure the tyres should have
+  bool car_targets;  // the car's own targets, where it tells them, count instead
+  bool drive_modes;  // the car's numbers for its driving modes are known
   Tune tune;  // how far the gauges reach
+  int peak_hp;  // what the driver says the engine makes; 0: not told
   float boost_alert;  // kPa; 0: none
   CarLook car;
   float wheelbase, steering, tank;  // the car's (Model)
@@ -131,6 +134,7 @@ class Screen {
   void show_number(Value& value, const char* number);
   void show_value(Value& value, Channel channel, const Reading& reading);
   void show_value(Text& text, Channel channel, const Reading& reading, bool unit, Units units);
+  float tyre_target(const Readings& r, int wheel) const;  // bar, cold
   uint32_t tyre_color(const Readings& r, int wheel, uint32_t normal) const;
 
   nbt::ui::Surface surface_;
@@ -142,6 +146,7 @@ class Screen {
   MenuView menu_;
   lv_obj_t* pages_[kPages];
   Text notes_[kPages];
+  ModeBadge modes_[kPages];
 
   // Everyday.
   Text speed_, speed_other_, outside_, boost_;
@@ -170,7 +175,7 @@ class Screen {
     int view;
     Way way;
     lv_obj_t *card, *arrows[2];
-    Text big_speed, big_other;
+    Text big_speed, big_other, target;
     CarView car;
     DailyTyre tyres[4];
     Temperature temps[3], air[2];
